@@ -1,0 +1,26 @@
+# Global hard config.  Should NOT be overrided by database config.
+
+pool_info:
+  default_res: Official Chia Pool
+  name: ggpool
+  logo_url: https://www.chia.net/img/chia_logo.svg
+  description: The official Chia pool.
+welcome_message: "Welcome to ggpool!"
+pool_fee: 0.01
+home_page: /var/www/us1.ggpool.org/html/static/
+server:
+  server_host: 127.0.0.1
+  server_port: 8080
+  server_use_ssl: true
+  server_ssl_crt: /etc/letsencrypt/live/ggpool.org/fullchain.pem
+  server_ssl_key: /etc/letsencrypt/live/ggpool.org/privkey.pem
+
+# Only use for chia-blockchain logging.
+logging:
+  log_path: /var/log/chia
+  log_filename: pool-server.log
+  log_level: INFO
+  log_maxfilesrotation: 7
+  log_stdout: false
+blockchain_path: ~/chia_pool/chia-blockchain
+net_path: ~/.chia/testnet7

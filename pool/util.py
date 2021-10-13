@@ -1,0 +1,325 @@
+import ssl
+import aiohttp
+import traceback
+import logging
+import time
+import os
+import pprint
+import collections.abc
+import json
+import threading
+
+from dataclasses import dataclass
+from typing import Dict, Mapping, Callable, Optional
+
+from chia.util.json_util import obj_to_response
+from aiohttp import web
+from chia.protocols.pool_protocol import (
+    PoolErrorCode,
+    ErrorResponse,
+    validate_authentication_token,
+)
+from chia.util.ints import uint8, uint64, uint32, uint16
+from chia.types.blockchain_format.sized_bytes import bytes32
+
+
+_TEST_DATA = {}
+
+
+def error_response(code: PoolErrorCode, message: str):
+    error: ErrorResponse = ErrorResponse(uint16(code.value), message)
+    return obj_to_response(error)
+
+
+def error_dict(code: PoolErrorCode, message: str):
+    error: ErrorResponse = ErrorResponse(uint16(code.value), message)
+    return error.to_json_dict()
+
+def allow_cors(response: web.Response) -> web.Response:
+    response.headers["Access-Control-Allow-Origin"] = "*"
+    return response
+
+
+def post_metadata_from_request(request_obj):
+    return RequestMetadata(
+        url=str(request_obj.url),
+        scheme=request_obj.scheme,
+        headers=request_obj.headers,
+        cookies=dict(request_obj.cookies),
+        query=dict(request_obj.query),
+        remote=request_obj.remote,
+    )
+
+
+def wrap_http_handler(f) -> Callable:
+    async def inner(request) -> aiohttp.web.Response:
+        try:
+            res_object = await f(request)
+            if res_object is None:
+                res_object = {}
+        except Exception as e:
+            tb = traceback.format_exc()
+            logging.warning(f"Error while handling message: {tb}")
+            if len(e.args) > 0:
+                res_error = error_response(PoolErrorCode.SERVER_EXCEPTION, f"{e.args[0]}")
+            else:
+                res_error = error_response(PoolErrorCode.SERVER_EXCEPTION, f"{e}")
+            return allow_cors(res_error)
+        return allow_cors(res_object)
+
+    return inner
+
+
+def check_authentication_token(launcher_id: bytes32, token: uint64, timeout: uint8) -> Optional[web.Response]:
+    if not validate_authentication_token(token, timeout):
+        return error_response(
+            PoolErrorCode.INVALID_AUTHENTICATION_TOKEN,
+            f"authentication_token {token} invalid for farmer {launcher_id.hex()}.",
+        )
+    return None
+
+
+def get_ssl_context(config):
+    if config["server"]["server_use_ssl"] is False:
+        return None
+    ssl_context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    ssl_context.load_cert_chain(config["server"]["server_ssl_crt"], config["server"]["server_ssl_key"])
+    return ssl_context
+
+
+def make_dirs(path):
+  try:
+    os.makedirs(path)
+  except OSError:
+    if not os.path.isdir(path):
+      raise
+
+
+def update_json_file(filename, obj, is_update):
+    """Append object to JSON list."""
+    base_dir = os.path.dirname(os.path.realpath(__file__))
+    base_dir = os.path.join(base_dir, 'out')
+    file_path = os.path.join(base_dir, filename)
+    make_dirs(base_dir)
+    with open(file_path, "a+") as fp:
+        try:
+            data = json.load(f)
+        except Exception:
+            data = []
+    if is_update:
+        data.update(obj)
+    else:
+        data.append(obj)
+    with open(file_path, "w+") as fp:
+        json.dump(data, fp, ensure_ascii=False)
+
+
+def dump_to_file(filename, obj):
+    base_dir = os.path.dirname(os.path.realpath(__file__))
+    base_dir = os.path.join(base_dir, 'out')
+    file_path = os.path.join(base_dir, filename)
+    make_dirs(base_dir)
+    with open(file_path, "a+") as fp:
+        fp.write(filename + "\n\n" + ("-" * 100) + "\n\n")
+        pprint.pprint(obj, fp)
+
+
+def deep_update(d, u):
+    for k, v in u.items():
+        if isinstance(v, collections.abc.Mapping):
+            d[k] = update(d.get(k, {}), v)
+        else:
+            d[k] = v
+    return d
+
+
+def _byteify(data, ignore_dicts = False):
+    if isinstance(data, str):
+        return data
+    # if this is a list of values, return list of byteified values
+    if isinstance(data, list):
+        return [ _byteify(item, ignore_dicts=True) for item in data ]
+    # if this is a dictionary, return dictionary of byteified keys and values
+    # but only if we haven't already byteified it
+    if isinstance(data, dict) and not ignore_dicts:
+        return {
+            _byteify(key, ignore_dicts=True): _byteify(value, ignore_dicts=True)
+            for key, value in data.items() # changed to .items() for python 2.7/3
+        }
+    # python 3 compatible duck-typing
+    # if this is a unicode string, return its string representation
+    if str(type(data)) == "<type 'unicode'>":
+        return data.encode('utf-8')
+    # if it's anything else, return it in its original form
+    return data
+
+
+def read_file(file_path, mode='r'):
+  """Returns the file content, None if read fail."""
+  try:
+    with open(file_path, mode) as fd:
+      return fd.read().encode("utf-8").decode("utf-8")
+  except IOError:
+    return None
+
+
+def read_json_file(file_path):
+  data = read_file(file_path)
+  if not data:
+   return None
+  return _byteify(json.loads(data, object_hook=_byteify))
+
+
+@dataclass
+class RequestMetadata:
+    """
+    HTTP-related metadata passed with HTTP requests
+    """
+    url: str  # Original request url, as used by the client.
+    scheme: str  # For example https.
+    headers: Mapping[str, str]  # Header names are all lower case.
+    cookies: Dict[str, str]
+    query: Dict[str, str]  # Query params passed in the url. These are not used by chia clients at
+    # the moment, but allow for a lot of adjustments and thanks to including them now they can be
+    # used without introducing breaking changes.
+    remote: str  # Address of the client making the request.
+
+    def __post_init__(self):
+        self.headers = {k.lower(): v for k, v in self.headers.items()}
+
+
+class BaseThread(object):
+  """Thread that can be stopped and restarted."""
+
+  def __init__(self, name=None, daemon=True):
+    self.name = name
+    self.daemon = daemon
+    self.stopped = threading.Event()
+    self._thread = None
+    self.exception = None
+    self.silent_error = False
+
+  def Run(self):
+    raise NotImplementedError('Should be implemented by sub-classes.')
+
+  def _RunWrapper(self):
+    try:
+      self.Run()
+    except Exception as e:
+      traceback.print_exc()
+      if not self.silent_error:
+        self.exception = e
+      raise e
+
+  def Stop(self):
+    self.stopped.set()
+
+  def Stopped(self):
+    return self.stopped.isSet()
+
+  def IsAlive(self):
+    return self._thread and self._thread.is_alive()
+
+  def Start(self):
+    if self.IsAlive():
+      return
+    self.stopped.clear()
+    self._thread = threading.Thread(name=self.name, target=self._RunWrapper)
+    self._thread.daemon = self.daemon
+    self._thread.start()
+
+  def Join(self, timeout=None):
+    if self.exception:
+      raise self.exception
+    if not self.IsAlive():
+      return
+    while True:
+      try:
+        self._thread.join(100)
+        if not self._thread.is_alive():
+          break
+      except KeyboardInterrupt:
+        sys.exit(0)
+
+
+  def Wait(self, timeout_seconds):
+    self.stopped.wait(timeout_seconds)
+
+
+class StopWatch(object):
+  """Class to helping with timing."""
+
+  def __init__(self, stop_time, first_run=False, initial_backoff=None):
+    """Initializes slave.
+
+    Args:
+      stop_time: Timer in seconds.
+      first_run: True to do initial run without checking time.
+      initial_backoff: The initial backoff time in seconds. If set, an
+          exponential backoff function will used for expired time up to
+          |stop_time|.
+    """
+    self._start_time = time.time()
+    self._stop_time = stop_time
+    self._first_run = first_run
+    self._initial_backoff = initial_backoff
+    self._try_count = 0
+
+  def expired(self):
+    """Checks whether time has expired and reset timer."""
+    if self._first_run:
+      self._first_run = False
+      return True
+    if self._initial_backoff is not None:
+      stop_time = self._initial_backoff + math.pow(2, self._try_count)
+    else:
+      stop_time = self._stop_time
+    if self._start_time + stop_time < time.time():
+      if stop_time > self._stop_time:
+        self._initial_backoff = None
+      else:
+        self._try_count += 1
+      self.reset()
+      return True
+    return False
+
+  def reset(self):
+    """Resets timer."""
+    self._start_time = time.time()
+
+  def time_left(self):
+    """Returns the time left (seconds) before timer expires."""
+    start_time = self._start_time or time.time()
+    return self._stop_time - (time.time() - start_time)
+
+
+async def run_command(*args, env=None, shell=False):
+    """Run command in subprocess."""
+    # Create subprocess
+    process = await asyncio.create_subprocess_exec(
+        *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        shell=shell, env=env
+    )
+    # Status
+    print("Started: %s, pid=%s" % (args, process.pid), flush=True)
+
+    # Wait for the subprocess to finish
+    stdout, stderr = await process.communicate()
+
+    # Progress
+    if process.returncode == 0:
+        print(
+            "Done: %s, pid=%s, result: %s"
+            % (args, process.pid, stdout.decode().strip()),
+            flush=True,
+        )
+    else:
+        print(
+            "Failed: %s, pid=%s, result: %s"
+            % (args, process.pid, stderr.decode().strip()),
+            flush=True,
+        )
+    # Result
+    result = stdout.decode().strip()
+    # Return stdout
+    return result
