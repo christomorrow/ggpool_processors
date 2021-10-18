@@ -7,7 +7,7 @@
 
 LOCAL_SRC_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null 2>&1 && pwd )"
 CHIA_ROOT=~/.chia/testnet7
-CHIA_BLOCKCHAIN_PATH=~/chia_pool/chia-blockchain
+CHIA_BLOCKCHAIN_PATH=~/chia-blockchain
 WALLET_ID=3844841818
 
 # Exit when any command fails.
@@ -108,7 +108,25 @@ function db {
 }
 
 function launcher {
-    ./venv/bin/python -m pool.launcher "${command_args[0]}"
+    local bin_name="pool.launcher"
+    local arg=${command_args[0]}
+    local arg2=${command_args[1]}
+    if [ -z "$arg" ]; then
+        arg="start"
+    fi
+    if [ "$arg" == "start" ]; then
+        if pgrep -af python | grep -q  $bin_name; then
+            echo "$bin_name is already running..."
+            return
+        fi
+    elif [ "$arg" == "stop" ]; then
+        local output=$(pgrep -af "$bin_name")
+        if ! [ -z "$output" ] ; then
+            pgrep -af $bin_name | tail -1 | awk {'print $1'} | sudo xargs kill -SIGTERM
+        fi
+        return
+    fi
+    ./venv/bin/python -m "${bin_name}" "${arg2}"
 }
 
 function activate () {

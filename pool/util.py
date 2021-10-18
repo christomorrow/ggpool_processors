@@ -8,6 +8,8 @@ import pprint
 import collections.abc
 import json
 import threading
+import asyncio
+import contextlib
 
 from dataclasses import dataclass
 from typing import Dict, Mapping, Callable, Optional
@@ -293,33 +295,29 @@ class StopWatch(object):
     return self._stop_time - (time.time() - start_time)
 
 
-async def run_command(*args, env=None, shell=False):
+async def run_command(command, env=None, cwd=None, background=False):
     """Run command in subprocess."""
     # Create subprocess
-    process = await asyncio.create_subprocess_exec(
-        *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-        shell=shell, env=env
+    process = await asyncio.create_subprocess_shell(
+        command, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        env=env, start_new_session=background
     )
-    # Status
-    print("Started: %s, pid=%s" % (args, process.pid), flush=True)
-
+    logging.debug("Executing command: %s, pid=%s" % (command, process.pid))
     # Wait for the subprocess to finish
     stdout, stderr = await process.communicate()
-
-    # Progress
     if process.returncode == 0:
-        print(
+        logging.debug(
             "Done: %s, pid=%s, result: %s"
-            % (args, process.pid, stdout.decode().strip()),
-            flush=True,
-        )
+            % (command, process.pid, stdout.decode().strip()))
     else:
-        print(
+        logging.debug(
             "Failed: %s, pid=%s, result: %s"
-            % (args, process.pid, stderr.decode().strip()),
-            flush=True,
-        )
-    # Result
+            % (command, process.pid, stderr.decode().strip()))
     result = stdout.decode().strip()
-    # Return stdout
     return result
+
+
+async def is_process_running(proc):
+    with contextlib.suppress(asyncio.TimeoutError):
+        await asyncio.wait_for(proc.wait(), 1e-6)
+    return proc.returncode is None

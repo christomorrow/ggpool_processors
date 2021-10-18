@@ -95,4 +95,5 @@ class TestCoinRecord(Streamable):
 
 
 class VmConfig:
-    role_states: OrderedDict
+    def __init__(self, role_states):
+        self.role_states: OrderedDict = role_states

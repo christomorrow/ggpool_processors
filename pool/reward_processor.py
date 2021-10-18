@@ -36,7 +36,6 @@ from chia.wallet.transaction_record import TransactionRecord
 from chia.pools.pool_puzzles import get_most_recent_singleton_coin_from_coin_spend
 
 from .store.abstract import AbstractPoolStore
-from .store.sqlite_store import SqlitePoolStore
 from .store.mysql_store import MySqlPoolStore
 from .record import FarmerRecord, PendingPartialRecord, FarmerPointRecord
 from .util import error_dict, RequestMetadata, update_json_file

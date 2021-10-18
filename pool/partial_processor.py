@@ -37,7 +37,6 @@ from chia.pools.pool_puzzles import get_most_recent_singleton_coin_from_coin_spe
 
 from . import util, node  # For mocking.
 from .store.abstract import AbstractPoolStore
-from .store.sqlite_store import SqlitePoolStore
 from .store.mysql_store import MySqlPoolStore
 from .record import FarmerRecord, PendingPartialRecord, FarmerPointRecord
 from .util import error_dict, RequestMetadata

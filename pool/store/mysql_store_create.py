@@ -179,27 +179,27 @@ async def create_table(loop, recreate_tables=False):
             await cursor.execute(
                 (
                     "CREATE TABLE IF NOT EXISTS pool_configs("
+                    "id bigint NOT NULL AUTO_INCREMENT PRIMARY KEY,"  # Only used for manual editing.
                     "timestamp DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,"
+                    "hostname VARCHAR(100),"
                     "name VARCHAR(100) NOT NULL,"
-                    "value text,"
-                    "pool_url VARCHAR(100) NOT NULL)"
+                    "value text)"
                 )
             )
-            await cursor.execute("ALTER TABLE pool_configs ADD INDEX (name, pool_url)")
+            await cursor.execute("ALTER TABLE pool_configs ADD INDEX (name, hostname)")
 
             #  Configuration for pool VMs.
             await cursor.execute(
                 (
                     "CREATE TABLE IF NOT EXISTS vm_configs("
-                    "timestamp_epoc DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,"
-                    "hostname VARCHAR(100) NOT NULL PRIMARY KEY,"
-                    "node_state VARCHAR(100),"
-                    "wallet_state VARCHAR(100),"
-                    "server_state VARCHAR(100),"
-                    "partial_state VARCHAR(100),"
-                    "reward_state VARCHAR(100),"
-                    "payment_state VARCHAR(100),"
-                    "process_status json)"
+                    "id bigint NOT NULL AUTO_INCREMENT PRIMARY KEY,"
+                    "timestamp DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,"
+                    "label VARCHAR(100),"  # VM instance label identifying VM's role.
+                    "hostname VARCHAR(100),"
+                    "name VARCHAR(100),"  # Node/wallet or module name (node/wallet/payment_processor).
+                    "setting VARCHAR(100),"
+                    "status VARCHAR(100),"
+                    "ping_timestamp DATETIME)"
                 )
             )
 

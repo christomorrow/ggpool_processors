@@ -165,7 +165,7 @@ class PoolServer(Pool):
                 await asyncio.sleep(timeout_secs)
 
     async def index(self, _) -> web.Response:
-        return web.Response(text="Chia reference pool")
+        return web.Response(text="Chia GGPool")
 
     @Limit(max_calls=500)
     async def get_pool_info(self, _) -> web.Response:
@@ -712,7 +712,7 @@ class PoolServer(Pool):
 
         if required_iters >= self.iters_limit:
             error_msg = (f"Proof of space has required iters {required_iters}, "
-                         too high for difficulty " f"{current_difficulty}.")
+                         "too high for difficulty " f"{current_difficulty}.")
             await self.test.failed(error_msg)
             logging.warning(error_msg)
             return error_dict(PoolErrorCode.PROOF_NOT_GOOD_ENOUGH, error_msg)

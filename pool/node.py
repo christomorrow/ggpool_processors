@@ -47,10 +47,9 @@ from chia.full_node.signage_point import SignagePoint
 from chia.types.blockchain_format.classgroup import ClassgroupElement
 
 from .store.abstract import AbstractPoolStore
-from .store.sqlite_store import SqlitePoolStore
 from .store.mysql_store import MySqlPoolStore
 from .record import FarmerRecord, PendingPartialRecord
-from .util import error_dict, RequestMetadata, get_test_data
+from .util import error_dict, RequestMetadata
 
 from blspy import G2Element
 from chia.consensus.coinbase import pool_parent_id

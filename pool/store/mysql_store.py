@@ -4,6 +4,7 @@ from typing import Optional, Set, List, Tuple, Dict, Sequence
 from contextlib import asynccontextmanager
 import asyncio
 import warnings
+from collections import OrderedDict
 
 import aiomysql
 from blspy import G1Element
@@ -16,9 +17,8 @@ from chia.types.coin_record import CoinRecord
 
 from .abstract import AbstractPoolStore
 from ..record import (
-    FarmerRecord, PendingPartialRecord, CollectedCoinRecord,
-    FarmerPointRecord, FarmerXchRecord, TestResultRecord, StatResultRecord,
-    VmConfig)
+    FarmerRecord, PendingPartialRecord, CollectedCoinRecord, FarmerPointRecord,
+    FarmerXchRecord, TestResultRecord, StatResultRecord, VmConfig)
 from ..util import RequestMetadata
 
 warnings.filterwarnings('ignore', module=r"aiomysql")
@@ -414,7 +414,7 @@ class MySqlPoolStore(AbstractPoolStore):
     async def get_pool_configs(self, pool_url: str, timestamp: int) -> Dict:
         async with self.pool() as (connection, cursor):
             await cursor.execute(
-                "SELECT name, value, UNIX_TIMESTAMP(timestamp) FROM server_configs WHERE "
+                "SELECT name, value, UNIX_TIMESTAMP(timestamp) FROM pool_configs WHERE "
                 "(pool_url=%s OR pool_url='global') AND UNIX_TIMESTAMP(timestamp) > %s",
                 (pool_url, timestamp),
             )
@@ -483,21 +483,18 @@ class MySqlPoolStore(AbstractPoolStore):
             await cursor.executemany(query, data)
             await connection.commit()
 
-    async def get_vm_configs(self, hostname: str, timestamp: int) -> VmConfig:
+    async def get_vm_configs(self, hostname: str, timestamp: int) -> Tuple[VmConfig, int]:
         """Creates or get current test case."""
         async with self.pool() as (connection, cursor):
             await cursor.execute(
-                "SELECT node_state, wallet_state, server_state, partial_state,"
-                "reward_state, payment_state FROM vm_configs WHERE hostname=%s AND timestamp_epoc>%s",
+                "SELECT UNIX_TIMESTAMP(timestamp), name, setting "
+                "FROM vm_configs WHERE hostname=%s AND UNIX_TIMESTAMP(timestamp)>%s",
                 (hostname, timestamp))
-            row = await cursor.fetchone()
-            if not row:
+            rows = await cursor.fetchall()
+            if not rows:
                 return None, timestamp
-            return VmConfig({
-                "node": row[0],
-                "wallet": row[1],
-                "server": row[2],
-                "partial": row[3],
-                "reward": row[4],
-                "payment": row[5],
-            })
+            timestamp = max(int(r[0]) for r in rows)
+            configs = OrderedDict()  # More predicatable process launch order.
+            for row in rows:
+                configs[row[1]] = row[2]
+            return VmConfig(configs), timestamp

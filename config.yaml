@@ -23,4 +23,8 @@ logging:
   log_maxfilesrotation: 7
   log_stdout: false
 blockchain_path: ~/chia_pool/chia-blockchain
-net_path: ~/.chia/testnet7
+testnet_path: ~/.chia/testnet7
+mainnet_path: ~/.chia/mainnet
+
+node_rpc_port: 8555
+wallet_rpc_port: 9256

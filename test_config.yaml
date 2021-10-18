@@ -8,8 +8,6 @@ min_difficulty: 10
 default_difficulty: 10
 authentication_token_timeout: 5
 wallet_id: 1
-node_rpc_port: 8555
-wallet_rpc_port: 9256
 partial_time_limit: 25
 partial_confirmation_delay: 60
 confirmation_security_threshold: 32
@@ -23,7 +21,6 @@ log_level: 1
 test_level: 1
 statistic_level: 1
 
-# ----------------------- CONFIG MODIFIED FOR TESTING -----------------------
 default_target_address: txch1lxqk0sfc9yeud9r8nykk28qlwq4sehesnk5ztnh954z6p0q0ak4scexgfn
 pool_fee_address: txch1l6zc5majnkj3xd9r5z58w89z02kvupwgl06alhtyn5prg2jhsf3qn2uhaz
 wallet_fingerprint: 3844841818
