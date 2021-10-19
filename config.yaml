@@ -16,15 +16,23 @@ server:
   server_ssl_key: /etc/letsencrypt/live/ggpool.org/privkey.pem
 
 # Only use for chia-blockchain logging.
-logging:
+blockchain_logging:
   log_path: /var/log/chia
   log_filename: pool-server.log
   log_level: INFO
   log_maxfilesrotation: 7
   log_stdout: false
+loki_api_url: http://44.236.6.63/loki/loki/api/v1/push
+loki_user_login: lokiuser
+loki_user_pass: lokial6xohl3ea5nd7g4kc
+
 blockchain_path: ~/chia_pool/chia-blockchain
 testnet_path: ~/.chia/testnet7
 mainnet_path: ~/.chia/mainnet
 
 node_rpc_port: 8555
 wallet_rpc_port: 9256
+
+log_level: DEBUG
+test_level: 1
+statistic_level: 1

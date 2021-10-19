@@ -6,6 +6,8 @@ import yaml
 import logging
 import pathlib
 import argparse
+from multiprocessing import Queue
+import logging_loki
 
 from typing import Dict, Optional, Set, List, Tuple, Callable, Type
 
@@ -18,6 +20,7 @@ from chia.consensus.constants import ConsensusConstants
 from chia.util.config import load_config
 from chia.consensus.default_constants import DEFAULT_CONSTANTS
 from .util import deep_update
+from . import loki_logger
 
 command_args = None
 pool_processor = None
@@ -45,14 +48,24 @@ class Pool:
         with open(os.getcwd() + "/config.yaml") as f:
             self.pool_config: Dict = yaml.safe_load(f)
 
-        # If you want to log to a file: use filename='example.log', encoding='utf-8'
-        logging.basicConfig(level=logging.DEBUG)
-        initialize_logging("pool", self.pool_config["logging"],
-                           pathlib.Path(self.pool_config["logging"]["log_path"]))
-
         self.pool_config_timestamp = 0
         self.get_pool_configs_task: Optional[asyncio.Task] = None
         self.args, _ = parser.parse_known_args()
+        self.setup_logging()
+
+    def setup_logging(self):
+        loki_logger.enable_logging(self.pool_config, self.__class__.__name__)
+        self.update_log_level()
+        initialize_logging("pool", self.pool_config["blockchain_logging"],
+                           pathlib.Path(self.pool_config["blockchain_logging"]["log_path"]))
+
+    def update_log_level(self):
+        """Update log level from config."""
+        level = logging.getLevelName(self.pool_config["log_level"].upper())
+        logger = logging.getLogger()
+        logger.setLevel(level)
+        for handler in logger.handlers:
+            handler.setLevel(level)
 
     async def start(self):
         loop = asyncio.get_event_loop()
@@ -79,8 +92,11 @@ class Pool:
         """Loads config from database if there are any recent modification."""
         configs, timestamp = await self.store.get_pool_configs(self.pool_url, self.pool_config_timestamp)
         if configs:
+            log_level_changed = configs.log_level != self.pool_config.log_level
             self.pool_config_timestamp = timestamp
             deep_update(self.pool_config, configs)
+            if log_level_changed:
+                self.update_log_level()
         elif is_first_load:
             raise Exception("Fail to load pool config.")
 

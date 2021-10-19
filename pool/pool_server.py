@@ -117,6 +117,8 @@ class PoolServer(Pool):
 
       await self.test.passed()
 
+      #logger = logging.getLogger()
+      #logger.setLevel(logging.ERROR)
       logging.info("Pool Server started with mode=%s", self.args.mode)
 
     async def stop(self):
@@ -755,9 +757,6 @@ web_runner: Optional[aiohttp.web.BaseRunner] = None
 
 async def start_pool_server():
     global pool_server, web_runner
-
-    # If you want to log to a file: use filename='example.log', encoding='utf-8'
-    logging.basicConfig(level=logging.DEBUG)
     blockchain_config = load_config(DEFAULT_ROOT_PATH, "config.yaml")
     overrides = blockchain_config["network_overrides"]["constants"][blockchain_config["selected_network"]]
     constants: ConsensusConstants = DEFAULT_CONSTANTS.replace_str_to_bytes(**overrides)

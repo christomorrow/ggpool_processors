@@ -6,3 +6,7 @@ server:
   server_use_ssl: false
   server_ssl_crt: /etc/letsencrypt/live/ggpool.org/fullchain.pem
   server_ssl_key: /etc/letsencrypt/live/ggpool.org/privkey.pem
+
+loki_api_url: http://44.236.6.63/loki/loki/api/v1/push
+loki_user_login: lokiuser
+loki_user_pass: lokial6xohl3ea5nd7g4kc
