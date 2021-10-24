@@ -15,16 +15,19 @@ set -e
 
 release=$1
 
-if [ -d "$PROJECT_DIR" ]; then
-    # Delete all files/folders except "env" and newly checked out src folder.
-    find "$PROJECT_DIR" -maxdepth 1 -not -path "$PROJECT_DIR/venv" -not -path "$PROJECT_DIR" -print0 | xargs -0 rm -rf
-fi
 
 # Install in home directory.
 pushd ~/
-mkdir -p "$PROJECT_DIR"
+
 work_dir=$(mktemp -d)
 git clone "$GITHUB_PROJECT" --config core.sshCommand="ssh -i ~/.ssh/github" --branch "$release" "$work_dir"
+
+if [ -d "$PROJECT_DIR" ]; then
+    # Delete all files/folders except "env" and newly checked out src folder.
+    find "$PROJECT_DIR" -maxdepth 1 -not -path "$PROJECT_DIR/venv" -not -path "$PROJECT_DIR" -print0 | xargs -0 sudo rm -rf
+fi
+mkdir -p "$PROJECT_DIR"
+
 shopt -s dotglob nullglob  # Also move hidden files.
 mv -v "$work_dir"/* "$PROJECT_DIR"/
 rm -rf "$work_dir"

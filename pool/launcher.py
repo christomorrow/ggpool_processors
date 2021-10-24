@@ -90,6 +90,7 @@ class Launcher:
                 has_src_update = False
                 for name, (setting, type, status) in configs.role_states.items():
                     if type == "src" and await self.has_src_update(name, setting, status):
+                        git_tool.mark_project_for_update(name, setting)
                         has_src_update = True
                 if has_src_update:
                     logging.debug("Found new src updates. Exitting loop.")

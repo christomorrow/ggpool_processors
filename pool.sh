@@ -117,7 +117,7 @@ function launcher {
     local bin_name="pool.launcher"
     local arg=${command_args[0]}
     local arg2=${command_args[1]}
-    local arg3=${command_args[2]}
+
     if [ -z "$arg" ]; then
         arg="start"
     fi
@@ -136,13 +136,8 @@ function launcher {
         done
         return
     fi
-    if [ "$arg3" == "auto_update" ]; then
-        ./venv/bin/python -m "${bin_name}" "${arg2}"
-        _check_and_update
-    else
-        ./venv/bin/python -m "${bin_name}" "${arg2}" &
-    fi
-
+    ./venv/bin/python -m "${bin_name}" "${arg2}"
+    _check_and_update
 }
 
 function activate () {
@@ -190,11 +185,13 @@ function _check_and_update {
          project_dir="$HOME/$project"
          # If there's a install script, execute it.
          if [ -f "scripts/install_$project".sh ]; then
+              chmod +x ./"scripts/install_$project".sh
               ./"scripts/install_$project".sh "$new_version"
          fi
          local updated_version=$(git --git-dir="$project_dir/.git" describe --tags)
          [ "$updated_version" == "$new_version" ] || (echo "Failed to install: $updated_version != $new_version" && exit 1)
          echo "Updated $project to $updated_version."
+         rm "$update_fname"
     done
     # Exit and relaunch this script.
     echo "Relaunching in 5 seconds..."
