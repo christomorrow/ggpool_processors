@@ -158,6 +158,7 @@ class PaymentProcessor(pool.Pool):
 
                         await self.test.passed()
                         await self.stat.add("create_payment_loop", start_time, count=len(farmer_xch_records))
+                        await self.stat.add("pending_payments", self.pending_payments.qsize())
 
                 await asyncio.sleep(payment_interval)
             except asyncio.CancelledError:

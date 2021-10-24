@@ -43,9 +43,10 @@ async def create_table(loop, recreate_tables=False):
                 await cursor.execute("DROP TABLE IF EXISTS vm_configs;")
                 await cursor.execute("DROP TABLE IF EXISTS pool_fee_payouts;")
                 await cursor.execute("DROP TABLE IF EXISTS test_cases;")
+                await cursor.execute("DROP TABLE IF EXISTS pool_data;")
                 #await cursor.execute("DROP TABLE IF EXISTS statistics;")
 
-            # Holds farmer account information.
+            # Holds farmer account information.iehn
             await cursor.execute(
                 (
                     "CREATE TABLE IF NOT EXISTS farmers("
@@ -68,8 +69,9 @@ async def create_table(loop, recreate_tables=False):
                     # made to farmer, this is reset to 0. Divide by 10**12 to get XCH decimal amount.
                     "discount text,"  # Percent discount of pool fee for farmer. e.g. 25% discount
                     # of 1% pool fees = pool take 0.75% fee.
-                    "timestamp DATETIME DEFAULT CURRENT_TIMESTAMP"  # When farmer first joined pool
+                    "timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,"  # When farmer first joined pool
                     # (Reset when farmer leave/rejoin).
+                    "timestamp_update DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"
                     ")"
                 )
             )
@@ -193,11 +195,23 @@ async def create_table(loop, recreate_tables=False):
                 (
                     "CREATE TABLE IF NOT EXISTS vm_configs("
                     "id bigint NOT NULL AUTO_INCREMENT PRIMARY KEY,"
-                    "timestamp DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,"
+                    "timestamp DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,"
                     "vm_name VARCHAR(100),"
                     "name VARCHAR(100),"  # Node/wallet or module name (node/wallet/payment_processor).
                     "setting VARCHAR(100),"
                     "status VARCHAR(100),"
+                    "type VARCHAR(100)"  # Config type (process/src project name...etc)
+                    ")"
+                )
+            )
+
+            await cursor.execute(
+                (
+                    "CREATE TABLE IF NOT EXISTS pool_data("
+                    "id bigint NOT NULL AUTO_INCREMENT PRIMARY KEY,"
+                    "timestamp DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,"
+                    "name VARCHAR(100),"  # Node/wallet or module name (node/wallet/payment_processor).
+                    "value VARCHAR(100),"
                     "type VARCHAR(100)"  # Config type (process/src project name...etc)
                     ")"
                 )

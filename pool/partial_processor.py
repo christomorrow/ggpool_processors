@@ -130,7 +130,7 @@ class PartialProcessor(pool.Pool):
                 logging.info("Pending partials: %s, %s", len(pending_partials), self.pending_partial_index)
                 if pending_partials:
                     for partial in pending_partials:
-                      asyncio.create_task(self.check_and_confirm_partial(partial))
+                        asyncio.create_task(self.check_and_confirm_partial(partial))
                     await self.test.passed()
                     await self.stat.add("confirm_partials_loop", start_time, count=len(pending_partials))
                 await asyncio.sleep(10)

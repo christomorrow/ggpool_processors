@@ -204,6 +204,7 @@ class Node:
         Periodically contacts the full node to get the latest state of the blockchain
         """
         stored_status = None
+        last_progress_height = 0
         while True:
             try:
                 self.blockchain_state = await self.rpc_client.get_blockchain_state()
@@ -213,8 +214,13 @@ class Node:
                         await self.store.update_process_status("node", "synced")
                         stored_status = is_synced
                 else:
-                    await self.store.update_process_status("node", "not synced")
-                pprint.pprint(self.blockchain_state)
+                    progress_height = self.blockchain_state["sync"]["sync_progress_height"]
+                    tip_height = self.blockchain_state["sync"]["sync_tip_height"]
+                    if tip_height > 0:
+                        synced_percent = "%.1f%%" % ((progress_height / float(tip_height)) * 100)
+                        if progress_height < tip_height and last_progress_height == progress_height:
+                            synced_percent = str(synced_percent) + " stuck"
+                        await self.store.update_process_status("node", synced_percent)
 
                 await asyncio.sleep(30)
             except asyncio.CancelledError:
