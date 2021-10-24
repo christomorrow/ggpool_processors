@@ -53,7 +53,9 @@ class Launcher:
 
     async def start(self):
         loop = asyncio.get_event_loop()
-        await self.store.connect(loop)
+        await self.store.connect(loop, init_vm_name=True)
+        configs, _ = await self.store.get_pool_configs(self.hostname)
+        deep_update(self.pool_config, configs)
         self.resource_stat = LiveStat("SystemResource", self.store, self.pool_config)
         self.process_stat = LiveStat("ProcessStatus", self.store, self.pool_config)
         await self.resource_stat.start()
@@ -103,7 +105,7 @@ class Launcher:
                     if setting == "stop":
                         await self.stop_task(name)
                     elif setting == "start":
-                        self.start_task(name)
+                        await self.start_task(name)
                     task_states[name] = setting
 
                 await asyncio.sleep(interval_secs)
@@ -134,23 +136,23 @@ class Launcher:
         elif role == "wallet":
             await self.stop_wallet()
 
-    def start_task(self, role: str):
+    async def start_task(self, role: str):
         # TODO: Make sure new event don't override old event.
         logging.info("Starting task: %s", role)
-        exit_event = asyncio.Event()
         if role == "node":
-            task = asyncio.create_task(self.node_loop(exit_event))
+            await self.start_node()
         elif role == "wallet":
-            task = asyncio.create_task(self.wallet_loop(exit_event))
+            await self.start_wallet()
         else:
+            exit_event = asyncio.Event()
             task = asyncio.create_task(self.pool_process_loop(role, exit_event))
-        task.add_done_callback(_handle_task_result)
-        self.task_loop_dict[role] = {
-            "task": task,
-            "exit_event": exit_event
-        }
+            task.add_done_callback(_handle_task_result)
+            self.task_loop_dict[role] = {
+                "task": task,
+                "exit_event": exit_event
+            }
 
-    async def node_loop(self, exit_event: asyncio.Event):
+    async def start_node(self):
         """Run and monitor a node or wallet process."""
         result = await self.chia_command("chia show -s")
         if "Current Blockchain Status" in result:
@@ -162,11 +164,7 @@ class Launcher:
                 logging.info("Node started.")
         await self.store.update_process_status("node", "started")
 
-        while not exit_event.is_set():
-            # TODO: Monitor node.
-            await asyncio.sleep(10)
-
-    async def wallet_loop(self, exit_event: asyncio.Event):
+    async def start_wallet(self):
         """Run and monitor a node or wallet process."""
         result = await self.chia_command("echo '1' | chia wallet show")
         if "Sync status:" in result:
@@ -176,10 +174,6 @@ class Launcher:
             await self.chia_command("chia start wallet-only", run_init=True, background=True)
             # TODO: Check and log when wallet starts up.
         await self.store.update_process_status("wallet", "started")
-
-        while not exit_event.is_set():
-            # TODO: Monitor node sync height.
-            await asyncio.sleep(10)
 
     async def stop_wallet(self):
         result = await self.chia_command("chia stop wallet-only")

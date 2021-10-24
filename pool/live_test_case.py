@@ -63,13 +63,11 @@ class LiveTest:
         self.pool_configs = pool_configs
         self.test_results = asyncio.Queue()
         self.commit_test_loop_task = None
-        self.hostname = socket.gethostname()
 
     async def start(self):
-        self.group_id = await self.store.get_test_case_id(self.hostname, self.case_name)
+        self.group_id = await self.store.get_test_case_id(self.case_name)
         self.commit_test_loop_task = asyncio.create_task(self.commit_test_loop())
-        await self.store.init_test_names(
-            self.hostname, self.group_id, self.case_name, self.known_tests[self.case_name])
+        await self.store.init_test_names(self.group_id, self.case_name, self.known_tests[self.case_name])
 
     async def stop(self):
         if self.commit_test_loop_task is not None:
@@ -137,7 +135,7 @@ class LiveTest:
                 except asyncio.QueueEmpty:
                     break
                 if result_list:
-                    await self.store.update_test_results(self.hostname, result_list)
+                    await self.store.update_test_results(result_list)
                 await asyncio.sleep(10)
             except asyncio.CancelledError:
                 logging.info("Cancelled commit_test_loop, closing")
@@ -166,7 +164,6 @@ class LiveStat:
         self.series_dict = {}
         self.lock = asyncio.Lock()
         self.update_interval_secs = 10
-        self.hostname = socket.gethostname()
         self.series_units = {}
         self.series_types = {}
         self.commit_stat_loop_task = None
@@ -248,7 +245,7 @@ class LiveStat:
                         del self.series_dict[key]
 
                 if result_list:
-                    await self.store.add_stat_results(self.hostname, result_list)
+                    await self.store.add_stat_results(result_list)
                 await asyncio.sleep(self.update_interval_secs)
             except asyncio.CancelledError:
                 logging.info("Cancelled commit_stat_loop, closing")

@@ -70,18 +70,10 @@ class Pool:
             handler.setLevel(level)
 
     async def start(self):
-        await self.store.connect()
-        # Don't override pool config.yaml if this is in test mode, otherwise load config from database.
-        if self.args.mode == "prod":
-            logging.info("Using database config.")
-            await self.load_pool_configs(is_first_load=True)
-            self.get_pool_configs_task = asyncio.create_task(self.get_pool_configs_loop())
-        else:
-            logging.info("Using test_config.yaml.")
-            with open(os.getcwd() + "/test_config.yaml") as f:
-                test_config: Dict = yaml.safe_load(f)
-                self.pool_config.update(test_config)
+        await self.store.connect(init_vm_name=True)
+        await self.load_pool_configs(is_first_load=True)
         self.pool_url = self.pool_config["pool_url"]
+        self.get_pool_configs_task = asyncio.create_task(self.get_pool_configs_loop())
         await self.store.update_process_status(self.process_name, "running")
 
     async def stop(self):
@@ -92,9 +84,9 @@ class Pool:
 
     async def load_pool_configs(self, is_first_load: bool):
         """Loads config from database if there are any recent modification."""
-        configs, timestamp = await self.store.get_pool_configs(self.pool_url, self.pool_config_timestamp)
+        configs, timestamp = await self.store.get_pool_configs(self.hostname, self.pool_config_timestamp)
         if configs:
-            log_level_changed = configs.log_level != self.pool_config.log_level
+            log_level_changed = configs["log_level"] != self.pool_config["log_level"]
             self.pool_config_timestamp = timestamp
             deep_update(self.pool_config, configs)
             if log_level_changed:

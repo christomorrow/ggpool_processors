@@ -147,7 +147,7 @@ async def create_table(loop, recreate_tables=False):
             await cursor.execute(
                   "CREATE TABLE IF NOT EXISTS test_cases("
                   "timestamp DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,"
-                  "hostname VARCHAR(100) NOT NULL,"
+                  "vm_name VARCHAR(100) NOT NULL,"
                   "group_id bigint NOT NULL,"
                   "case_name VARCHAR(100) NOT NULL,"
                   "test_name VARCHAR(100) NOT NULL,"
@@ -156,7 +156,7 @@ async def create_table(loop, recreate_tables=False):
                   "fails int DEFAULT 0,"
                   "passes int DEFAULT 0,"
                   "is_complete tinyint,"
-                  "PRIMARY KEY (hostname, group_id, case_name, test_name)"
+                  "PRIMARY KEY (vm_name, group_id, case_name, test_name)"
                   ")"
             )
 
@@ -164,7 +164,7 @@ async def create_table(loop, recreate_tables=False):
             await cursor.execute(
                 (
                     "CREATE TABLE IF NOT EXISTS statistics("
-                    "hostname VARCHAR(100),"
+                    "vm_name VARCHAR(100),"
                     "case_name text NOT NULL,"
                     "stat_name text NOT NULL,"
                     "timestamp_epoc bigint,"
@@ -194,8 +194,7 @@ async def create_table(loop, recreate_tables=False):
                     "CREATE TABLE IF NOT EXISTS vm_configs("
                     "id bigint NOT NULL AUTO_INCREMENT PRIMARY KEY,"
                     "timestamp DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,"
-                    "label VARCHAR(100),"  # VM instance label identifying VM's role.
-                    "hostname VARCHAR(100),"
+                    "vm_name VARCHAR(100),"
                     "name VARCHAR(100),"  # Node/wallet or module name (node/wallet/payment_processor).
                     "setting VARCHAR(100),"
                     "status VARCHAR(100),"

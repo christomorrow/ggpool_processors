@@ -15,6 +15,8 @@ if [ -d "$BLOCKCHAIN_PATH" ]; then
     pushd "$BLOCKCHAIN_PATH"
     set +e
     . ./activate
+    export CHIA_ROOT=${CHIA_ROOT}
+    chia configure -t true
     chia stop -d all
     rm -rf "$BLOCKCHAIN_PATH"
     set -e

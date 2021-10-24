@@ -62,7 +62,7 @@ def wrap_http_handler(f) -> Callable:
                 res_object = {}
         except Exception as e:
             tb = traceback.format_exc()
-            logging.warning(f"Error while handling message: {tb}")
+            logging.debug(f"Error while handling message: {tb}")
             if len(e.args) > 0:
                 res_error = error_response(PoolErrorCode.SERVER_EXCEPTION, f"{e.args[0]}")
             else:
@@ -344,3 +344,15 @@ def make_dirs(path):
   except OSError:
     if not os.path.isdir(path):
       raise
+
+
+def maybe_to_number(value: str):
+    try:
+        return int(value)
+    except ValueError:
+        pass
+    try:
+        return float(value)
+    except ValueError:
+        pass
+    return value

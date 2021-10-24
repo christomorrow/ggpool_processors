@@ -77,7 +77,7 @@ class Wallet:
         res = await self.rpc_client.get_wallet_balance(self.id)
         logging.info(f"Obtaining balance: {res}")
 
-        self.get_wallet_peak_task = asyncio.create_task(self.get_wallet_peak_loop())
+        self.get_wallet_peak_task = asyncio.create_task(self.get_peak_loop())
 
     async def stop(self):
         if self.get_wallet_peak_task is not None:
@@ -85,19 +85,29 @@ class Wallet:
         self.rpc_client.close()
         await self.rpc_client.await_closed()
 
-    async def get_wallet_peak_loop(self):
+    async def get_peak_loop(self):
         """
         Periodically contacts the full node to get the latest state of the blockchain
         """
+        stored_status = None
         while True:
             try:
                 self.synced = await self.rpc_client.get_synced()
+                if self.synced:
+                    if not stored_status:
+                        await self.store.update_process_status("wallet", "synced")
+                        stored_status = self.synced
+                else:
+                    await self.store.update_process_status("wallet", "not synced")
+                height_info = await self.rpc_client.get_height_info()
+                pprint.pprint(height_info)
+
                 await asyncio.sleep(30)
             except asyncio.CancelledError:
-                logging.info("Cancelled get_wallet_peak_loop, closing")
+                logging.info("Cancelled get_peak_loop, closing")
                 return
             except Exception as e:
-                erro_msg = f"Unexpected error in get_wallet_peak_loop: {e}"
+                erro_msg = f"Unexpected error in get_peak_loop: {e}"
                 logging.error(erro_msg)
                 await asyncio.sleep(30)
 

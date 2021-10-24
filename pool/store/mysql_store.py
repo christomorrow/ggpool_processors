@@ -20,7 +20,7 @@ from .abstract import AbstractPoolStore
 from ..record import (
     FarmerRecord, PendingPartialRecord, CollectedCoinRecord, FarmerPointRecord,
     FarmerXchRecord, TestResultRecord, StatResultRecord, VmConfig)
-from ..util import RequestMetadata
+from ..util import RequestMetadata, maybe_to_number
 
 warnings.filterwarnings('ignore', module=r"aiomysql")
 
@@ -34,17 +34,14 @@ OPTIMAL_UPDATE_SIZE = 500  # Optimal number of queries per connection.
 
 
 class MySqlPoolStore(AbstractPoolStore):
-    """
-    Pool store based on SQLite.
-    """
+
     def __init__(self, db_name=''):
         super().__init__()
         self.db_pool = None
         self.db_name = db_name
-        self.configs = {}
         self.hostname = socket.gethostname()
 
-    async def connect(self, loop=None):
+    async def connect(self, loop=None, init_vm_name=False):
         if not loop:
             loop = asyncio.get_event_loop()
         self.db_pool = await aiomysql.create_pool(host=HOST, port=3306,
@@ -52,6 +49,18 @@ class MySqlPoolStore(AbstractPoolStore):
                                                   db=self.db_name, loop=loop,
                                                   minsize=MIN_CONNECTION, maxsize=30,
                                                   autocommit=True)
+        if init_vm_name:
+            await self.set_vm_name()
+
+    async def set_vm_name(self):
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                "SELECT value FROM pool_configs WHERE hostname=%s AND name='vm_name'",
+                (self.hostname),
+            )
+            self.vm_name = await cursor.fetchone()
+            if not self.vm_name:
+                raise ValueError("vm_name not defined for %s" % self.hostname)
 
     async def execute_query(self, query: str, rows: Sequence[Tuple]):
         async with self.pool() as (connection, cursor):
@@ -60,7 +69,10 @@ class MySqlPoolStore(AbstractPoolStore):
 
     async def execute_multi(self, query: str, rows: Sequence[Tuple]):
         """
-        Executes multi-connections if number of queries is >= 2 x OPTIMAL_UPDATE_SIZE.
+        Executes multiple queries using multiple connections.
+
+        This is useful for queries larger than 500.  See mysql_store.update_farmer_points
+        for example usuage.
         """
         num_row = len(rows)
         if num_row <= OPTIMAL_UPDATE_SIZE:
@@ -415,52 +427,50 @@ class MySqlPoolStore(AbstractPoolStore):
                 return uint64(row[1]), row[0]
             return 0, None
 
-    async def get_pool_configs(self, pool_url: str, timestamp: int) -> Dict:
+    async def get_pool_configs(self, hostname: str, timestamp: int=0) -> Dict:
         async with self.pool() as (connection, cursor):
             await cursor.execute(
                 "SELECT name, value, UNIX_TIMESTAMP(timestamp) FROM pool_configs WHERE "
-                "(pool_url=%s OR pool_url='global') AND UNIX_TIMESTAMP(timestamp) > %s",
-                (pool_url, timestamp),
+                "(hostname=%s OR hostname='global') AND UNIX_TIMESTAMP(timestamp) > %s",
+                (hostname, timestamp),
             )
             rows = await cursor.fetchall()
             if rows:
                 timestamp = int(rows[0][2])
-                return dict([(row[0], row[1]) for row in rows]), timestamp
+                return dict([(row[0], maybe_to_number(row[1])) for row in rows]), timestamp
             return None, None
 
-    async def get_test_case_id(self, hostname: str, case_name: str) -> int:
+    async def get_test_case_id(self, case_name: str) -> int:
         """Creates or get current test case."""
         async with self.pool() as (connection, cursor):
             await cursor.execute(
-                "SELECT group_id FROM test_cases WHERE hostname=%s AND case_name=%s AND is_complete is NULL",
-                (hostname, case_name))
+                "SELECT group_id FROM test_cases WHERE vm_name=%s AND case_name=%s AND is_complete is NULL",
+                (self.vm_name, case_name))
             row = await cursor.fetchone()
             if row:
               return int(row[0])
             now = int(time.time())
             return now
 
-    async def init_test_names(self, hostname: str, group_id: uint64, case_name: str, test_names: List[str]):
+    async def init_test_names(self, group_id: uint64, case_name: str, test_names: List[str]):
         """Creates or get current test case."""
-        query = ("INSERT IGNORE INTO test_cases (hostname, group_id, case_name, test_name) "
+        query = ("INSERT IGNORE INTO test_cases (vm_name, group_id, case_name, test_name) "
                  "VALUES(%s, %s, %s, %s)")
-        data = [
-            (hostname, str(group_id), case_name, name) for name in test_names
-        ]
+        data = [(self.vm_name, str(group_id), case_name, name) for name in test_names]
         async with self.pool() as (connection, cursor):
             await cursor.executemany(query, data)
             await connection.commit()
 
-    async def update_test_results(self, hostname: str, results: List[TestResultRecord]):
+    async def update_test_results(self, results: List[TestResultRecord]):
         """Creates or get current test case."""
         query = ("UPDATE test_cases SET message=%s, passes=passes+%s, fails=fails+%s, result=%s "
-                 "WHERE hostname=%s AND group_id=%s AND case_name=%s AND test_name=%s")
+                 "WHERE vm_name=%s AND group_id=%s AND case_name=%s AND test_name=%s")
         data = [(
             result.message or 'NULL',
             int(result.result == 'pass'),
             int(result.result == 'fail'),
             result.result,
-            hostname,  # WHERE begins.
+            self.vm_name,  # WHERE begins.
             str(result.group_id),
             result.case_name,
             result.test_name
@@ -469,12 +479,12 @@ class MySqlPoolStore(AbstractPoolStore):
             await cursor.executemany(query, data)
             await connection.commit()
 
-    async def add_stat_results(self, hostname: str, stats: List[StatResultRecord]):
+    async def add_stat_results(self, stats: List[StatResultRecord]):
         """Creates or get current test case."""
-        query = ("INSERT INTO statistics (hostname, case_name, stat_name,"
+        query = ("INSERT INTO statistics (vm_name, case_name, stat_name,"
                 "timestamp_epoc, value, unit, count, type) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)")
         data = [(
-            hostname,
+            self.vm_name,
             stat.case_name,
             stat.stat_name,
             str(stat.timestamp),
@@ -492,8 +502,8 @@ class MySqlPoolStore(AbstractPoolStore):
         async with self.pool() as (connection, cursor):
             await cursor.execute(
                 "SELECT UNIX_TIMESTAMP(timestamp), name, setting, type, status "
-                "FROM vm_configs WHERE hostname=%s AND UNIX_TIMESTAMP(timestamp)>%s",
-                (self.hostname, timestamp))
+                "FROM vm_configs WHERE vm_name=%s AND UNIX_TIMESTAMP(timestamp)>%s",
+                (self.vm_name, timestamp))
             rows = await cursor.fetchall()
             if not rows:
                 return None, timestamp
@@ -503,10 +513,10 @@ class MySqlPoolStore(AbstractPoolStore):
                 configs[row[1]] = (row[2], row[3], row[4])
             return VmConfig(configs), timestamp
 
-    async def update_process_status(self, name: str, status: str):
+    async def update_process_status(self, process_name: str, status: str):
         async with self.pool() as (connection, cursor):
             # Don't allow |timestamp| to auto-update so we don't trigger new config event.
             await cursor.execute(
-                "UPDATE vm_configs SET status=%s, timestamp=timestamp WHERE hostname=%s AND name=%s",
-                (status, self.hostname, name))
+                "UPDATE vm_configs SET status=%s, timestamp=timestamp WHERE vm_name=%s AND name=%s",
+                (status, self.vm_name, process_name))
             await connection.commit()

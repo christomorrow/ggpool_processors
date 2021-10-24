@@ -10,7 +10,7 @@ import time
 import os
 import traceback
 import json
-
+import pprint
 from asyncio import Task
 from math import floor
 from typing import Dict, Optional, Set, List, Tuple, Callable
@@ -203,15 +203,26 @@ class Node:
         """
         Periodically contacts the full node to get the latest state of the blockchain
         """
+        stored_status = None
         while True:
             try:
                 self.blockchain_state = await self.rpc_client.get_blockchain_state()
+                is_synced = self.blockchain_state["sync"]["synced"]
+                if is_synced:
+                    if not stored_status:
+                        await self.store.update_process_status("node", "synced")
+                        stored_status = is_synced
+                else:
+                    await self.store.update_process_status("node", "not synced")
+                pprint.pprint(self.blockchain_state)
+
                 await asyncio.sleep(30)
             except asyncio.CancelledError:
                 logging.info("Cancelled get_peak_loop, closing")
                 return
             except Exception as e:
-                logging.error(f"Unexpected error in get_peak_loop: {e}")
+                error_stack = traceback.format_exc()
+                logging.error(f"Unexpected error in get_peak_loop: {error_stack}")
                 await asyncio.sleep(30)
 
     async def get_and_validate_singleton_state(

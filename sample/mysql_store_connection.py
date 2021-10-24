@@ -24,9 +24,10 @@ class MySqlStore:
         super().__init__()
         self.db_pool = None
         self.db_name = db_name
-        self.configs = {}
 
     async def connect(self, loop=None):
+        if not loop:
+            loop = asyncio.get_event_loop()
         self.db_pool = await aiomysql.create_pool(host=HOST, port=3306,
                                                   user=USER, password=PASS,
                                                   db=self.db_name, loop=loop,

@@ -50,7 +50,7 @@ class Limit:
                 return await func(*args, **kwargs)
             finally:
                 await stat.add(
-                    '/' + func.__name__, start_time, method='avg', unit='s',
+                    '/' + func.__name__, start_time, method='avg', unit='10s',
                     level=Level.CRITICAL, type='endpoint')
         return wrapper
 
