@@ -8,6 +8,8 @@ import pathlib
 import argparse
 from multiprocessing import Queue
 import logging_loki
+import re
+import socket
 
 from typing import Dict, Optional, Set, List, Tuple, Callable, Type
 
@@ -19,11 +21,10 @@ from chia.util.chia_logging import initialize_logging
 from chia.consensus.constants import ConsensusConstants
 from chia.util.config import load_config
 from chia.consensus.default_constants import DEFAULT_CONSTANTS
-from .util import deep_update
+from .util import deep_update, ExitSignal, StopWatch
 from . import loki_logger
 
 command_args = None
-pool_processor = None
 parser = argparse.ArgumentParser(description='Run pool processor.')
 parser.add_argument('--mode', type=str, default="test", choices=["test", "sim", "prod"],
                     nargs='?', help='Mode to run.  Default None for test mode.')
@@ -43,7 +44,7 @@ class Pool:
         self.blockchain_config = blockchain_config
         self.constants = constants
         self.store = MySqlPoolStore(db_name='chia')
-
+        self.hostname = socket.gethostname()
         # Load local static config.
         with open(os.getcwd() + "/config.yaml") as f:
             self.pool_config: Dict = yaml.safe_load(f)
@@ -51,6 +52,7 @@ class Pool:
         self.pool_config_timestamp = 0
         self.get_pool_configs_task: Optional[asyncio.Task] = None
         self.args, _ = parser.parse_known_args()
+        self.process_name = re.sub(r'(?<!^)(?=[A-Z])', '_', self.__class__.__name__)
         self.setup_logging()
 
     def setup_logging(self):
@@ -68,9 +70,7 @@ class Pool:
             handler.setLevel(level)
 
     async def start(self):
-        loop = asyncio.get_event_loop()
-        await self.store.connect(loop)
-
+        await self.store.connect()
         # Don't override pool config.yaml if this is in test mode, otherwise load config from database.
         if self.args.mode == "prod":
             logging.info("Using database config.")
@@ -82,10 +82,12 @@ class Pool:
                 test_config: Dict = yaml.safe_load(f)
                 self.pool_config.update(test_config)
         self.pool_url = self.pool_config["pool_url"]
+        await self.store.update_process_status(self.process_name, "running")
 
     async def stop(self):
         if self.get_pool_configs_task is not None:
             self.get_pool_configs_task.cancel()
+        await self.store.update_process_status(self.process_name, "stopped")
         await self.store.close()
 
     async def load_pool_configs(self, is_first_load: bool):
@@ -118,8 +120,6 @@ class Pool:
 
 
 async def start_pool_processor(processor_cls: Type[Pool]):
-    global pool_processor
-
     # If you want to log to a file: use filename='example.log', encoding='utf-8'
     logging.basicConfig(level=logging.DEBUG)
 
@@ -129,9 +129,8 @@ async def start_pool_processor(processor_cls: Type[Pool]):
     pool_processor = processor_cls(blockchain_config, constants)
     await pool_processor.start()
 
-    while True:
-        await asyncio.sleep(3600)
+    exit_signal = ExitSignal()
+    while not exit_signal.is_set():
+        await asyncio.sleep(3)
 
-
-async def stop():
     await pool_processor.stop()

@@ -1,0 +1,33 @@
+#!/bin/bash
+#  Script to checkout and install ggpool_processors.
+#  This will be installed in home directory.
+#
+#  Requires local rsa.pub key must be added to GitHub:
+#  ssh-keygen -t ed25519 -C "cphan408@gmail.com"
+#  ssh-add ~/.ssh/rsa_key.pub
+#  Add PUB key to https://github.com/christomorrow/ggpool_processors/settings/keys
+
+PROJECT_DIR="$HOME/ggpool_processors"
+GITHUB_PROJECT="git@github.com:christomorrow/ggpool_processors.git"
+
+# Exit when any command fails.
+set -e
+
+release=$1
+
+if [ -d "$PROJECT_DIR" ]; then
+    # Delete all files/folders except "env" and newly checked out src folder.
+    find "$PROJECT_DIR" -maxdepth 1 -not -path "$PROJECT_DIR/venv" -not -path "$PROJECT_DIR" -print0 | xargs -0 rm -rf
+fi
+
+# Install in home directory.
+pushd ~/
+mkdir -p "$PROJECT_DIR"
+work_dir=$(mktemp -d)
+git clone "$GITHUB_PROJECT" --config core.sshCommand="ssh -i ~/.ssh/github" --branch "$release" "$work_dir"
+shopt -s dotglob nullglob  # Also move hidden files.
+mv -v "$work_dir"/* "$PROJECT_DIR"/
+rm -rf "$work_dir"
+chmod +x "$PROJECT_DIR/pool.sh"
+popd
+echo "Succesfully installed ggpool_processors."

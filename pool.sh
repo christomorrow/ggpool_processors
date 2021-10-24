@@ -56,21 +56,27 @@ function run_program {
         arg="start"
     fi
     if [ "$arg" == "start" ]; then
-        if pgrep -af python | grep -q  $bin_name; then
+        if _is_py_process_running "$bin_name"; then
             echo "$bin_name is already running..."
             return
         fi
     elif [ "$arg" == "stop" ]; then
-        local output=$(pgrep -af "$bin_name")
-        if ! [ -z "$output" ] ; then
+        if _is_py_process_running "$bin_name"; then
             pgrep -af $bin_name | tail -1 | awk {'print $1'} | sudo xargs kill -SIGTERM
         fi
+        while _is_py_process_running "$bin_name";
+        do
+            echo "Waiting for process to exit..." && sleep 1
+        done
         return
     elif [ "$arg" == "restart" ]; then
-        local output=$(pgrep -af "$bin_name")
-        if ! [ -z "$output" ] ; then
+        if _is_py_process_running "$bin_name"; then
             pgrep -af $bin_name | tail -1 | awk {'print $1'} | sudo xargs kill -SIGTERM
         fi
+        while _is_py_process_running "$bin_name";
+        do
+            echo "Waiting for process to exit..." && sleep 1
+        done
     else
        echo "Uknown args." && exit
     fi
@@ -111,22 +117,32 @@ function launcher {
     local bin_name="pool.launcher"
     local arg=${command_args[0]}
     local arg2=${command_args[1]}
+    local arg3=${command_args[2]}
     if [ -z "$arg" ]; then
         arg="start"
     fi
     if [ "$arg" == "start" ]; then
-        if pgrep -af python | grep -q  $bin_name; then
+        if _is_py_process_running "$bin_name"; then
             echo "$bin_name is already running..."
             return
         fi
     elif [ "$arg" == "stop" ]; then
-        local output=$(pgrep -af "$bin_name")
-        if ! [ -z "$output" ] ; then
+        if _is_py_process_running "$bin_name"; then
             pgrep -af $bin_name | tail -1 | awk {'print $1'} | sudo xargs kill -SIGTERM
         fi
+        while _is_py_process_running "$bin_name";
+        do
+            echo "Waiting for process to exit..." && sleep 1
+        done
         return
     fi
-    ./venv/bin/python -m "${bin_name}" "${arg2}"
+    if [ "$arg3" == "auto_update" ]; then
+        ./venv/bin/python -m "${bin_name}" "${arg2}"
+        _check_and_update
+    else
+        ./venv/bin/python -m "${bin_name}" "${arg2}" &
+    fi
+
 }
 
 function activate () {
@@ -151,6 +167,7 @@ function node {
         chia show -s
         chia wallet show -f ${WALLET_ID}
     fi
+    deactivate
 }
 
 function all {
@@ -160,8 +177,39 @@ function all {
     partial
 }
 
-function status {
-    pgrep -af "./venv/bin/python"
+# Check ~/ directory for any .update file and run self-update. .update file contains the new version
+# string to update the src to.
+function _check_and_update {
+    if [ $(find ~/ -type f -name "*.update" | wc -l) == "0" ]; then
+        return
+    fi
+    for update_fname in $HOME/*.update
+    do
+         new_version=$(cat "$update_fname")
+         project=$(basename "$update_fname" .update)  # Remove extension.
+         project_dir="$HOME/$project"
+         # If there's a install script, execute it.
+         if [ -f "scripts/install_$project".sh ]; then
+              ./"scripts/install_$project".sh "$new_version"
+         fi
+         local updated_version=$(git --git-dir="$project_dir/.git" describe --tags)
+         [ "$updated_version" == "$new_version" ] || (echo "Failed to install: $updated_version != $new_version" && exit 1)
+         echo "Updated $project to $updated_version."
+    done
+    # Exit and relaunch this script.
+    echo "Relaunching in 5 seconds..."
+    sleep 5  # Avoid tight loop.
+    local script_path=$(readlink -f "$0")
+    exec "$script_path" "${command} ${command_args[@]}"
 }
+
+function _is_py_process_running {
+    local bin_name=$1
+    if pgrep -af python | grep -q $bin_name; then
+        true; return
+    fi
+    false; return
+}
+
 
 $command

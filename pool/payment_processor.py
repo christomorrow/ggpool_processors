@@ -121,7 +121,7 @@ class PaymentProcessor(pool.Pool):
                     await asyncio.sleep(5)
                     continue
 
-                logging.debug("Starting to create payment")
+                logging.info("Starting to create payment")
 
                 # TODO: Add function to follow-up with pending payment.  Retry if necessary.
                 start_time = self.stat.start_time()
@@ -175,7 +175,7 @@ class PaymentProcessor(pool.Pool):
             await self.wallet.log_in_and_skip()
             if self.node.blockchain_state["sync"]["synced"] and self.wallet.synced:
                 return
-            logging.warning("Waiting for wallet to be synced...")
+            logging.info("Waiting for wallet to be synced...")
             await asyncio.sleep(60)
 
     async def submit_payment_loop(self):
@@ -225,7 +225,7 @@ class PaymentProcessor(pool.Pool):
                     await asyncio.sleep(10)
 
                 await self.store.update_payment_status(payment_targets, True, transaction.confirmed_at_height)
-                logging.debug(f"Successfully confirmed payments {payment_targets}")
+                logging.info(f"Successfully confirmed payments {payment_targets}")
                 await self.test.passed()
 
             except asyncio.CancelledError:

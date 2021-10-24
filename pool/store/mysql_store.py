@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 import asyncio
 import warnings
 from collections import OrderedDict
+import socket
 
 import aiomysql
 from blspy import G1Element
@@ -41,8 +42,11 @@ class MySqlPoolStore(AbstractPoolStore):
         self.db_pool = None
         self.db_name = db_name
         self.configs = {}
+        self.hostname = socket.gethostname()
 
     async def connect(self, loop=None):
+        if not loop:
+            loop = asyncio.get_event_loop()
         self.db_pool = await aiomysql.create_pool(host=HOST, port=3306,
                                                   user=USER, password=PASS,
                                                   db=self.db_name, loop=loop,
@@ -395,10 +399,10 @@ class MySqlPoolStore(AbstractPoolStore):
             row = await cursor.fetchone()
             if row:
                 await cursor.execute(
-                    'UPDATE pool_fee_payouts SET xch=xch+%s WHERE id=%s', (str(xch), row[0]))
+                    "UPDATE pool_fee_payouts SET xch=xch+%s WHERE id=%s", (str(xch), row[0]))
             else:
                 await cursor.execute(
-                    'INSERT into pool_fee_payouts (xch) VALUES (%s)', str(xch))
+                    "INSERT into pool_fee_payouts (xch) VALUES (%s)", str(xch))
             await connection.commit()
 
     async def get_pool_fee_payment(self, pool_fee_payout_threshold: uint64):
@@ -483,18 +487,26 @@ class MySqlPoolStore(AbstractPoolStore):
             await cursor.executemany(query, data)
             await connection.commit()
 
-    async def get_vm_configs(self, hostname: str, timestamp: int) -> Tuple[VmConfig, int]:
+    async def get_vm_configs(self, timestamp: int) -> Tuple[VmConfig, int]:
         """Creates or get current test case."""
         async with self.pool() as (connection, cursor):
             await cursor.execute(
-                "SELECT UNIX_TIMESTAMP(timestamp), name, setting "
+                "SELECT UNIX_TIMESTAMP(timestamp), name, setting, type, status "
                 "FROM vm_configs WHERE hostname=%s AND UNIX_TIMESTAMP(timestamp)>%s",
-                (hostname, timestamp))
+                (self.hostname, timestamp))
             rows = await cursor.fetchall()
             if not rows:
                 return None, timestamp
             timestamp = max(int(r[0]) for r in rows)
             configs = OrderedDict()  # More predicatable process launch order.
             for row in rows:
-                configs[row[1]] = row[2]
+                configs[row[1]] = (row[2], row[3], row[4])
             return VmConfig(configs), timestamp
+
+    async def update_process_status(self, name: str, status: str):
+        async with self.pool() as (connection, cursor):
+            # Don't allow |timestamp| to auto-update so we don't trigger new config event.
+            await cursor.execute(
+                "UPDATE vm_configs SET status=%s, timestamp=timestamp WHERE hostname=%s AND name=%s",
+                (status, self.hostname, name))
+            await connection.commit()

@@ -175,13 +175,13 @@ class PartialProcessor(pool.Pool):
             if response is None or response["reverted"]:
                 async with self.store.lock:
                     self.invalid_partials.append(partial)
-                logging.info(f"Partial SP/EOS reverted: {partial.sp_hash}")
+                logging.debug(f"Partial SP/EOS reverted: {partial.sp_hash}")
                 return
 
             # Now we know that the partial came on time, but also that the signage point / EOS is still in the
             # blockchain. We need to check for double submissions.
             if self.recent_points_added.get(partial.proof_of_space_hash):
-                logging.info(f"Double signage point submitted for proof: {partial}")
+                logging.debug(f"Double signage point submitted for proof: {partial}")
                 return
             self.recent_points_added.put(partial.proof_of_space_hash, uint64(1))
 
@@ -191,7 +191,7 @@ class PartialProcessor(pool.Pool):
             ] = await self.node.get_and_validate_singleton_state(partial.launcher_id)
 
             if singleton_state_tuple is None:
-                logging.info(f"Invalid singleton {partial.launcher_id}")
+                logging.debug(f"Invalid singleton {partial.launcher_id}")
                 return
 
             _, _, is_member = singleton_state_tuple
@@ -293,7 +293,7 @@ class PartialProcessor(pool.Pool):
                             pool_fee_total += pool_fee
                             payout_list.append((xch_payout_amount, launcher_id))
 
-                            logging.info(f"Paying farmer {xch_payout_amount}. Discounted fee: {pool_fee}.")
+                            logging.debug(f"Paying farmer {xch_payout_amount}. Discounted fee: {pool_fee}.")
 
                     logging.info(f"Total pool fee collected (after discount) (includes blockchain fee)"
                                  f"{pool_fee_total  / (10 ** 12)}")

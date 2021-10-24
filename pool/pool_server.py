@@ -47,7 +47,8 @@ from .store.abstract import AbstractPoolStore
 from .store.mysql_store import MySqlPoolStore
 from .util import (
     error_response, error_dict, RequestMetadata, wrap_http_handler,
-    get_ssl_context, post_metadata_from_request, update_json_file)
+    get_ssl_context, post_metadata_from_request, update_json_file, ExitSignal,
+    StopWatch)
 from .rate_limiter import too_soon, Limit
 from .difficulty_adjustment import get_new_difficulty
 from .live_test_case import LiveTest, LiveStat, Level
@@ -646,13 +647,13 @@ class PoolServer(Pool):
         if not valid_sig:
             error_msg = f"The aggregate signature is invalid {partial.aggregate_signature}."
             await self.test.failed(error_msg)
-            logging.warning(error_msg)
+            logging.debug(error_msg)
             return error_dict(PoolErrorCode.INVALID_SIGNATURE, error_msg)
 
         if partial.payload.proof_of_space.pool_contract_puzzle_hash != farmer_record.p2_singleton_puzzle_hash:
             error_msg = f"Invalid pool contract puzzle hash {partial.payload.proof_of_space.pool_contract_puzzle_hash}."
             await self.test.failed(error_msg)
-            logging.warning(error_msg)
+            logging.debug(error_msg)
             return error_dict(PoolErrorCode.INVALID_P2_SINGLETON_PUZZLE_HASH, error_msg)
 
         start_time = self.stat.start_time()
@@ -670,7 +671,7 @@ class PoolServer(Pool):
         if response is None or response["reverted"]:
             error_msg = f"Did not find signage point or EOS {partial.payload.sp_hash}, {response}"
             await self.test.failed(error_msg)
-            logging.warning(error_msg)
+            logging.debug(error_msg)
             return error_dict(PoolErrorCode.NOT_FOUND, error_msg)
         node_time_received_sp = response["time_received"]
 
@@ -679,7 +680,7 @@ class PoolServer(Pool):
 
         if time_received_partial - node_time_received_sp > self.partial_time_limit:
             await self.test.failed("PoolErrorCode.TOO_LATE")
-            logging.warning("PoolErrorCode.TOO_LATE")
+            logging.debug("PoolErrorCode.TOO_LATE")
             return error_dict(
                 PoolErrorCode.TOO_LATE,
                 f"Received partial in {time_received_partial - node_time_received_sp}. "
@@ -700,7 +701,7 @@ class PoolServer(Pool):
         if quality_string is None:
             error_msg = f"Invalid proof of space {partial.payload.sp_hash}."
             await self.test.failed(error_msg)
-            logging.warning(error_msg)
+            logging.debug(error_msg)
             return error_dict(PoolErrorCode.INVALID_PROOF, error_msg)
 
         current_difficulty = farmer_record.difficulty
@@ -716,7 +717,7 @@ class PoolServer(Pool):
             error_msg = (f"Proof of space has required iters {required_iters}, "
                          "too high for difficulty " f"{current_difficulty}.")
             await self.test.failed(error_msg)
-            logging.warning(error_msg)
+            logging.debug(error_msg)
             return error_dict(PoolErrorCode.PROOF_NOT_GOOD_ENOUGH, error_msg)
 
         await self.pending_point_partials.put((partial, current_difficulty))
@@ -751,12 +752,7 @@ class PoolServer(Pool):
         return PostPartialResponse(current_difficulty).to_json_dict()
 
 
-pool_server: Optional[PoolServer] = None
-web_runner: Optional[aiohttp.web.BaseRunner] = None
-
-
 async def start_pool_server():
-    global pool_server, web_runner
     blockchain_config = load_config(DEFAULT_ROOT_PATH, "config.yaml")
     overrides = blockchain_config["network_overrides"]["constants"][blockchain_config["selected_network"]]
     constants: ConsensusConstants = DEFAULT_CONSTANTS.replace_str_to_bytes(**overrides)
@@ -786,23 +782,18 @@ async def start_pool_server():
         ssl_context=ssl_context,
     )
     await site.start()
-
     await pool_server.test.passed()
 
-    while True:
-        await asyncio.sleep(3600)
+    exit_signal = ExitSignal()
+    while not exit_signal.is_set():
+        await asyncio.sleep(3)
 
-
-async def stop():
     await pool_server.stop()
     await web_runner.cleanup()
 
 
 def main():
-    try:
-        asyncio.run(start_pool_server())
-    except KeyboardInterrupt:
-        asyncio.run(stop())
+    asyncio.run(start_pool_server())
 
 
 if __name__ == "__main__":

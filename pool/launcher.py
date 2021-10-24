@@ -24,7 +24,8 @@ from chia.util.chia_logging import initialize_logging
 from chia.consensus.constants import ConsensusConstants
 from chia.util.config import load_config
 from chia.consensus.default_constants import DEFAULT_CONSTANTS
-from .util import deep_update, StopWatch, run_command, is_process_running
+from .util import deep_update, StopWatch, run_command, is_process_running, ExitSignal
+from . import git_tool
 
 command_args = None
 launcher_instance = None
@@ -48,6 +49,7 @@ class Launcher:
         self.main_loop_task = None
         self.task_loop_dict = {}
         self.hostname = socket.gethostname()
+        self.exit_event = asyncio.Event()
 
     async def start(self):
         loop = asyncio.get_event_loop()
@@ -56,31 +58,18 @@ class Launcher:
         self.process_stat = LiveStat("ProcessStatus", self.store, self.pool_config)
         await self.resource_stat.start()
         self.launcher_loop_task = asyncio.create_task(self.launcher_loop())
-        self.report_system_resource_task = asyncio.create_task(self.report_system_resource_loop())
+        self.monitor_system_resource_task = asyncio.create_task(self.monitor_system_resource_loop())
 
     async def stop(self):
-        if self.launcher_loop_task is not None:
-            self.launcher_loop_task.cancel()
-        if self.report_system_resource_task is not None:
-            self.report_system_resource_task.cancel()
-
-        # Only cancel node/wallet task but not close the process.
-        # exit_event meanwhile, will close the process (which can only be done through dashboard).
-        for role, task in self.task_loop_dict.items():
-            if role in ["node", "wallet"]:
-                task["task"].cancel()
-            else:
-                task["exit_event"].set()
-        await asyncio.wait(*self.task_loop_dict.values())
+        self.exit_event.set()
+        if self.monitor_system_resource_task is not None:
+            self.monitor_system_resource_task.cancel()
         await self.resource_stat.stop()
         await self.process_stat.stop()
+        for role, task in self.task_loop_dict.items():
+            task["exit_event"].set()
+        await asyncio.gather(*[t["task"] for t in self.task_loop_dict.values()])
         await self.store.close()
-
-    async def check_for_update(self):
-        """Check and fetch Github updates and restart program."""
-        # TODO: check database for version, download the new source and exit program.
-        # TODO: bash program check for update remove old source, extract new source.
-        pass
 
     async def launcher_loop(self):
         """Periodically checks for new config and stop/start processes."""
@@ -88,36 +77,51 @@ class Launcher:
         interval_secs = 10
         last_timestamp = 0
         task_states = {}
-        while True:
+        while not self.exit_event.is_set():
             try:
-                configs, last_timestamp = await self.store.get_vm_configs(self.hostname, last_timestamp)
+                configs, last_timestamp = await self.store.get_vm_configs(last_timestamp)
                 if not configs:
                     await asyncio.sleep(interval_secs)
                     continue
 
                 logging.info("Found new configs.")
-                for role, state in configs.role_states.items():
-                    if state == task_states.get(role):
+
+                # Handle any src updates first.
+                has_src_update = False
+                for name, (setting, type, status) in configs.role_states.items():
+                    if type == "src" and await self.has_src_update(name, setting, status):
+                        has_src_update = True
+                if has_src_update:
+                    logging.debug("Found new src updates. Exitting loop.")
+                    self.exit_event.set()
+                    return
+
+                for name, (setting, type, status) in configs.role_states.items():
+                    if setting == task_states.get(name) or type != "process":
                         continue
-                    if role == "source_version":
-                        await self.check_source_version(state)
-                    elif state == "stop":
-                        await self.stop_task(role)
-                    elif state == "start":
-                        self.start_task(role)
-                    task_states[role] = state
+                    if setting == "stop":
+                        await self.stop_task(name)
+                    elif setting == "start":
+                        self.start_task(name)
+                    task_states[name] = setting
 
                 await asyncio.sleep(interval_secs)
             except asyncio.CancelledError:
-                logging.info("Cancelled main_loop, closing")
+                logging.info("Cancelled launcher_loop, closing")
                 return
             except Exception as e:
                 error_stack = traceback.format_exc()
-                logging.error(f"Unexpected error in main_loop: {error_stack}")
+                logging.error(f"Unexpected error in launcher_loop: {error_stack}")
                 await asyncio.sleep(interval_secs)
 
-    async def check_source_version(self, version: str):
-        pass
+    async def has_src_update(self, project: str, expected_version: str, stored_version: str):
+        current_version = await git_tool.get_current_version(project)
+        if current_version != stored_version:
+            await self.store.update_process_status(project, current_version)
+        # If not version is set in db, do nothing.
+        if not expected_version:
+            return False
+        return current_version != expected_version
 
     async def stop_task(self, role: str):
         logging.info("Stopping task: %s", role)
@@ -155,11 +159,11 @@ class Launcher:
             if ("chia_full_node: started" in result or "Already running" in result):
                 # TODO: Report successful/fail node start in loop below.
                 logging.info("Node started.")
+        await self.store.update_process_status("node", "started")
 
         while not exit_event.is_set():
             # TODO: Monitor node.
             await asyncio.sleep(10)
-        await self.stop_node()
 
     async def wallet_loop(self, exit_event: asyncio.Event):
         """Run and monitor a node or wallet process."""
@@ -170,15 +174,16 @@ class Launcher:
             # Wallet may take a minute to start.
             await self.chia_command("chia start wallet-only", run_init=True, background=True)
             # TODO: Check and log when wallet starts up.
+        await self.store.update_process_status("wallet", "started")
 
         while not exit_event.is_set():
             # TODO: Monitor node sync height.
             await asyncio.sleep(10)
-        await self.stop_wallet()
 
     async def stop_wallet(self):
         result = await self.chia_command("chia stop wallet-only")
         if "chia_wallet: Stopped" in result or "chia_wallet: Not running" in result:
+            await self.store.update_process_status("wallet", "stopped")
             logging.info("Wallet stopped.")
         else:
             logging.error("Failed to shutdown wallet.")
@@ -186,6 +191,7 @@ class Launcher:
     async def stop_node(self):
         result = await self.chia_command("chia stop node")
         if "chia_full_node: Stopped" in result or "chia_full_node: Not running" in result:
+            await self.store.update_process_status("node", "stopped")
             logging.info("Node stopped.")
         else:
             logging.error("Failed to shutdown node.")
@@ -202,42 +208,51 @@ class Launcher:
         ]
         process = await asyncio.create_subprocess_exec(*args)
         logging.debug("Executing command: %s, pid=%s" % (" ".join(args), process.pid))
+        await self.store.update_process_status(process_name, "started")
 
         while not exit_event.is_set():
-            await asyncio.sleep(1)
-            if not await is_process_running(process):
+            await asyncio.sleep(5)
+            if not await is_process_running(process) and not exit_event.is_set():
                 logging.error("Process %s unexpectedly exited with error code %s" %
                               (process_name, process.returncode))
                 return
 
         # Gracefully stop process.
-        #pgid = os.getpgid(process.pid)
-        #await asyncio.create_subprocess_exec("sudo", "kill", "-s", "SIGTERM", str(pgid))
         os.system("sudo pkill -15 -P " + str(process.pid))
         await process.wait()
+        await self.store.update_process_status(process_name, "stopped")
 
-    async def report_system_resource_loop(self):
+    async def monitor_system_resource_loop(self):
         hdd_update_watch = StopWatch(360, first_run=True)
+        def convert_to_gbit(value):
+            return value/1024./1024./1024.*8
+
+        net_value = 0
         while True:
             try:
                 await self.resource_stat.add(
-                    "cpu", start_time, count=len(pending_partials))
+                    "cpu", "%.1f" % psutil.cpu_percent(), method="avg", type="resource")
                 await self.resource_stat.add(
-                    "core", start_time, count=len(pending_partials))
+                    "ram", "%.1f" % psutil.virtual_memory().percent, method="avg", type="resource")
+
+                new_net_value = psutil.net_io_counters().bytes_sent + psutil.net_io_counters().bytes_recv
+                net_value = new_net_value - net_value
                 await self.resource_stat.add(
-                    "ram", start_time, count=len(pending_partials))
+                    "net", "%.2f" % convert_to_gbit(net_value), method="avg", type="resource")
 
                 if hdd_update_watch.expired():
                     hdd = psutil.disk_usage('/')
-                    await self.resource_stat.add(
-                        "disk_total", start_time, count=len(pending_partials))
-                    await self.resource_stat.add(
-                        "disk_used", start_time, count=len(pending_partials))
+                    used_percent = hdd.used / float(hdd.total) * 100
+                    await self.resource_stat.add("disk", used_percent, type="resource")
 
                 await asyncio.sleep(10)
             except asyncio.CancelledError:
-                logging.info("Cancelled report_system_resource_loop, closing")
+                logging.info("Cancelled monitor_system_resource_loop, closing")
                 return
+            except Exception as e:
+                error_stack = traceback.format_exc()
+                logging.error(f"Unexpected error in monitor_system_resource_loop: {error_stack}")
+                await asyncio.sleep(10)
 
     async def chia_command(self, command: str, run_init=False, background=False):
         """Executes a chia CLI command."""
@@ -251,7 +266,8 @@ class Launcher:
             await run_command(
                 activate + "chia configure -t true",
                 env=env, cwd=blockchain_path)
-        return await run_command(activate + command, env=env, cwd=blockchain_path, background=background)
+        return await run_command(activate + command, env=env, cwd=blockchain_path,
+                                 background=background)
 
     def is_task_running(self, role: str):
         if role in self.task_loop_dict:
@@ -284,19 +300,15 @@ async def start_launcher():
     launcher_instance = Launcher()
     await launcher_instance.start()
 
-    while True:
-        await asyncio.sleep(3600)
+    exit_signal = ExitSignal()
+    while not exit_signal.is_set() and not launcher_instance.exit_event.is_set():
+        await asyncio.sleep(3)
 
-
-async def stop():
     await launcher_instance.stop()
 
 
 def main():
-    try:
-        asyncio.run(start_launcher())
-    except KeyboardInterrupt:
-        asyncio.run(stop())
+    asyncio.run(start_launcher())
 
 
 if __name__ == "__main__":

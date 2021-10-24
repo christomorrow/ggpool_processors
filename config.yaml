@@ -26,7 +26,7 @@ loki_api_url: http://44.236.6.63/loki/loki/api/v1/push
 loki_user_login: lokiuser
 loki_user_pass: lokial6xohl3ea5nd7g4kc
 
-blockchain_path: ~/chia_pool/chia-blockchain
+blockchain_path: ~/chia-blockchain
 testnet_path: ~/.chia/testnet7
 mainnet_path: ~/.chia/mainnet
 

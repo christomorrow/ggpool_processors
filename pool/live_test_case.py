@@ -169,6 +169,7 @@ class LiveStat:
         self.hostname = socket.gethostname()
         self.series_units = {}
         self.series_types = {}
+        self.commit_stat_loop_task = None
 
     async def start(self):
         self.stat_results = asyncio.Queue()
@@ -179,7 +180,20 @@ class LiveStat:
             self.commit_stat_loop_task.cancel()
 
     async def add(self, name: str, value: Any, unit: str=None, method=None,
-                  level=Level.BASIC, type='time', count=1):
+                  level: Level=Level.BASIC, type: str='time', count: int=1):
+        """Add a stat.
+
+        Args:
+          name: Stat name.
+          value: Stat value.
+          unit: Stat unit (seconds/minutes..etc.)
+          method: Operation on the |value|.
+              avg: Take average of the values over database update period.
+              sum: Take the sum of the values over database update period.
+          level: Statistic logging level.
+          type: Type of metrics (time/iteration..etc)
+          count: An extra metric for iteration (e.g. Number of hits over time |value|.)
+        """
         if level < self.pool_configs["statistic_level"]:
             return
         assert method in ('avg', 'sum', None)
@@ -194,11 +208,11 @@ class LiveStat:
         if method == 'sum':
             async with self.lock:
                 sum_v, n = self.series_dict.get(name, [value, 0])
-                self.series_dict[name] = [sum_v + value, n + 1]
+                self.series_dict[name] = [sum_v + float(value), n + 1]
         elif method == 'avg':
             async with self.lock:
                 avg, n = self.series_dict.get(name, [0, 1])
-                new_avg = (avg * (n - 1) + value) / float(n)
+                new_avg = (avg * (n - 1) + float(value)) / float(n)
                 self.series_dict[name] = [new_avg, n + 1]
         else:
             await self.stat_results.put(

@@ -10,6 +10,7 @@ import json
 import threading
 import asyncio
 import contextlib
+import signal
 
 from dataclasses import dataclass
 from typing import Dict, Mapping, Callable, Optional
@@ -201,39 +202,39 @@ class BaseThread(object):
     self.exception = None
     self.silent_error = False
 
-  def Run(self):
+  def run(self):
     raise NotImplementedError('Should be implemented by sub-classes.')
 
   def _RunWrapper(self):
     try:
-      self.Run()
+      self.run()
     except Exception as e:
       traceback.print_exc()
       if not self.silent_error:
         self.exception = e
       raise e
 
-  def Stop(self):
+  def stop(self):
     self.stopped.set()
 
-  def Stopped(self):
+  def stopped(self):
     return self.stopped.isSet()
 
-  def IsAlive(self):
+  def is_alive(self):
     return self._thread and self._thread.is_alive()
 
-  def Start(self):
-    if self.IsAlive():
+  def start(self):
+    if self.is_alive():
       return
     self.stopped.clear()
     self._thread = threading.Thread(name=self.name, target=self._RunWrapper)
     self._thread.daemon = self.daemon
     self._thread.start()
 
-  def Join(self, timeout=None):
+  def join(self, timeout=None):
     if self.exception:
       raise self.exception
-    if not self.IsAlive():
+    if not self.is_alive():
       return
     while True:
       try:
@@ -243,56 +244,70 @@ class BaseThread(object):
       except KeyboardInterrupt:
         sys.exit(0)
 
-
-  def Wait(self, timeout_seconds):
+  def wait(self, timeout_seconds):
     self.stopped.wait(timeout_seconds)
 
 
 class StopWatch(object):
-  """Class to helping with timing."""
+    """Class to helping with timing."""
 
-  def __init__(self, stop_time, first_run=False, initial_backoff=None):
-    """Initializes slave.
+    def __init__(self, stop_time, first_run=False, initial_backoff=None):
+        """Initializes slave.
 
-    Args:
-      stop_time: Timer in seconds.
-      first_run: True to do initial run without checking time.
-      initial_backoff: The initial backoff time in seconds. If set, an
-          exponential backoff function will used for expired time up to
-          |stop_time|.
-    """
-    self._start_time = time.time()
-    self._stop_time = stop_time
-    self._first_run = first_run
-    self._initial_backoff = initial_backoff
-    self._try_count = 0
+        Args:
+          stop_time: Timer in seconds.
+          first_run: True to do initial run without checking time.
+          initial_backoff: The initial backoff time in seconds. If set, an
+              exponential backoff function will used for expired time up to
+              |stop_time|.
+        """
+        self._start_time = time.time()
+        self._stop_time = stop_time
+        self._first_run = first_run
+        self._initial_backoff = initial_backoff
+        self._try_count = 0
 
-  def expired(self):
-    """Checks whether time has expired and reset timer."""
-    if self._first_run:
-      self._first_run = False
-      return True
-    if self._initial_backoff is not None:
-      stop_time = self._initial_backoff + math.pow(2, self._try_count)
-    else:
-      stop_time = self._stop_time
-    if self._start_time + stop_time < time.time():
-      if stop_time > self._stop_time:
-        self._initial_backoff = None
-      else:
-        self._try_count += 1
-      self.reset()
-      return True
-    return False
+    def expired(self):
+        """Checks whether time has expired and reset timer."""
+        if self._first_run:
+            self._first_run = False
+            return True
+        if self._initial_backoff is not None:
+            stop_time = self._initial_backoff + math.pow(2, self._try_count)
+        else:
+            stop_time = self._stop_time
+        if self._start_time + stop_time < time.time():
+            if stop_time > self._stop_time:
+                self._initial_backoff = None
+            else:
+                self._try_count += 1
+            self.reset()
+            return True
+        return False
 
-  def reset(self):
-    """Resets timer."""
-    self._start_time = time.time()
+    def reset(self):
+        """Resets timer."""
+        self._start_time = time.time()
 
-  def time_left(self):
-    """Returns the time left (seconds) before timer expires."""
-    start_time = self._start_time or time.time()
-    return self._stop_time - (time.time() - start_time)
+    def time_left(self):
+        """Returns the time left (seconds) before timer expires."""
+        start_time = self._start_time or time.time()
+        return self._stop_time - (time.time() - start_time)
+
+
+class ExitSignal:
+
+    _exit_set = False
+
+    def __init__(self):
+        signal.signal(signal.SIGINT, self._exit_gracefully)
+        signal.signal(signal.SIGTERM, self._exit_gracefully)
+
+    def is_set(self):
+        return self._exit_set
+
+    def _exit_gracefully(self, *args):
+        self._exit_set = True
 
 
 async def run_command(command, env=None, cwd=None, background=False):
@@ -300,7 +315,7 @@ async def run_command(command, env=None, cwd=None, background=False):
     # Create subprocess
     process = await asyncio.create_subprocess_shell(
         command, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-        env=env, start_new_session=background
+        env=env, start_new_session=background, cwd=cwd
     )
     logging.debug("Executing command: %s, pid=%s" % (command, process.pid))
     # Wait for the subprocess to finish
@@ -321,3 +336,11 @@ async def is_process_running(proc):
     with contextlib.suppress(asyncio.TimeoutError):
         await asyncio.wait_for(proc.wait(), 1e-6)
     return proc.returncode is None
+
+
+def make_dirs(path):
+  try:
+    os.makedirs(path)
+  except OSError:
+    if not os.path.isdir(path):
+      raise

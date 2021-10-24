@@ -1,5 +1,3 @@
-"# ggpool_processors"
-
 
 # Install block-chain
 
