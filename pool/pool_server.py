@@ -48,7 +48,7 @@ from .store.mysql_store import MySqlPoolStore
 from .util import (
     error_response, error_dict, RequestMetadata, wrap_http_handler,
     get_ssl_context, post_metadata_from_request, update_json_file, ExitSignal,
-    StopWatch)
+    ExitWatcher)
 from .rate_limiter import too_soon, Limit
 from .difficulty_adjustment import get_new_difficulty
 from .live_test_case import LiveTest, LiveStat, Level
@@ -114,7 +114,7 @@ class PoolServer(Pool):
       self.default_target_puzzle_hash: bytes32 = bytes32(decode_puzzle_hash(self.pool_config["default_target_address"]))
 
       self.pending_point_partials = asyncio.Queue()
-      self.put_pending_point_partials_task = asyncio.create_task(self.put_pending_point_partials_loop())
+      self.tasks.append(asyncio.create_task(self.put_pending_point_partials_loop()))
 
       await self.test.passed()
 
@@ -123,8 +123,6 @@ class PoolServer(Pool):
       logging.info("Pool Server started with mode=%s", self.args.mode)
 
     async def stop(self):
-        if self.put_pending_point_partials_task is not None:
-            self.put_pending_point_partials_task.cancel()
         await self.node.stop()
         await self.test.stop()
         await self.stat.stop()
@@ -140,8 +138,8 @@ class PoolServer(Pool):
         """
         Periodically contacts the full node to get the latest state of the blockchain
         """
-        timeout_secs = 10
-        while True:
+        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=10)
+        while not await exit_watcher.is_set(exit_check_secs=3):
             try:
                 # The points are based on the difficulty at the time of partial submission, not at the time of
                 # confirmation
@@ -157,15 +155,10 @@ class PoolServer(Pool):
                     await self.store.add_pending_point_partials(partial_list)
                     await self.stat.add("add_partial_loop", start_time, level=Level.HIGH, count=len(partial_list))
                     await self.test.passed()
-                await asyncio.sleep(timeout_secs)
-            except asyncio.CancelledError:
-                logging.info("Cancelled put_pending_point_partials_loop, closing")
-                return
             except Exception as e:
                 error_stack = traceback.format_exc()
                 erro_msg = f"Unexpected error in put_pending_point_partials_loop: {e} {error_stack}"
                 logging.error(error_msg)
-                await asyncio.sleep(timeout_secs)
 
     async def index(self, _) -> web.Response:
         return web.Response(text="Chia GGPool")
@@ -774,7 +767,9 @@ async def start_pool_server():
     app.router.add_static('/', pool_server.pool_config["home_page"])
     web_runner = aiohttp.web.AppRunner(app, access_log=None)
     await web_runner.setup()
-    ssl_context = get_ssl_context(pool_server.pool_config)
+    ssl_context = None
+    if pool_server.pool_config["server"]["server_use_ssl"]:
+        ssl_context = get_ssl_context(pool_server.pool_config)
     site = aiohttp.web.TCPSite(
         web_runner,
         host=pool_server.host,
@@ -788,8 +783,8 @@ async def start_pool_server():
     while not exit_signal.is_set():
         await asyncio.sleep(3)
 
-    await pool_server.stop()
     await web_runner.cleanup()
+    await pool_server.stop()
 
 
 def main():

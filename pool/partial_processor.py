@@ -39,11 +39,10 @@ from . import util, node  # For mocking.
 from .store.abstract import AbstractPoolStore
 from .store.mysql_store import MySqlPoolStore
 from .record import FarmerRecord, PendingPartialRecord, FarmerPointRecord
-from .util import error_dict, RequestMetadata
+from .util import error_dict, RequestMetadata, ExitSignal, ExitWatcher
 from .live_test_case import LiveTest, LiveStat, Level
 from .node import Node
 from . import pool
-
 
 from chia.consensus.default_constants import DEFAULT_CONSTANTS
 from chia.util.config import load_config
@@ -91,20 +90,14 @@ class PartialProcessor(pool.Pool):
         self.pool_fee = self.pool_config["pool_fee"]
 
         self.all_farmer_partials = await self.store.get_all_partials(self.partial_window_time_secs)
-        self.confirm_partials_loop_task = asyncio.create_task(self.confirm_partials_loop())  # Node.
-        self.distribute_block_reward_loop_task = asyncio.create_task(self.distribute_block_reward_loop())
-        self.save_partial_loop_task = asyncio.create_task(self.save_partial_loop())
+        asyncio.create_task(self.confirm_partials_loop())  # Node.
+        asyncio.create_task(self.distribute_block_reward_loop())
+        asyncio.create_task(self.save_partial_loop())
 
         await self.test.passed()
         logging.info('Partial Processor started.')
 
     async def stop(self):
-        if self.confirm_partials_loop_task is not None:
-            self.confirm_partials_loop_task.cancel()
-        if self.distribute_block_reward_loop_task is not None:
-            self.distribute_block_reward_loop_task.cancel()
-        if self.save_partial_loop_task is not None:
-            self.save_partial_loop_task.cancel()
         await self.node.stop()
         await self.test.stop()
         await self.stat.stop()
@@ -119,7 +112,8 @@ class PartialProcessor(pool.Pool):
         """
         Pulls new partials from database and create check_and_confirm_partial tasks.
         """
-        while True:
+        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=10)
+        while not await exit_watcher.is_set(exit_check_secs=3):
             try:
                 # The points are based on the difficulty at the time of partial submission, not at
                 # the time of confirmation.
@@ -133,7 +127,6 @@ class PartialProcessor(pool.Pool):
                         asyncio.create_task(self.check_and_confirm_partial(partial))
                     await self.test.passed()
                     await self.stat.add("confirm_partials_loop", start_time, count=len(pending_partials))
-                await asyncio.sleep(10)
             except asyncio.CancelledError:
                 logging.info("Cancelled confirm partials loop, closing")
                 return
@@ -141,12 +134,11 @@ class PartialProcessor(pool.Pool):
                 error_stack = traceback.format_exc()
                 erro_msg = f"Unexpected error in confirm_partials_loop: {e} {error_stack}"
                 logging.error(error_msg)
-                await asyncio.sleep(10)
 
     async def save_partial_loop(self):
         """Bulk save any checked valid and invalid partials."""
-        interval_secs = 10
-        while True:
+        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=10)
+        while not await exit_watcher.is_set(exit_check_secs=3):
             try:
                 if self.valid_partials:
                     async with self.store.lock:
@@ -156,7 +148,6 @@ class PartialProcessor(pool.Pool):
                     async with self.store.lock:
                         await self.store.invalidate_partials(self.invalid_partials)
                         self.invalid_partials.clear()
-                await asyncio.sleep(interval_secs)
             except asyncio.CancelledError:
                 logging.info("Cancelled save_partial_loop, closing")
                 return
@@ -164,7 +155,6 @@ class PartialProcessor(pool.Pool):
                 error_stack = traceback.format_exc()
                 erro_msg = f"Unexpected error in save_partial_loop: {e} {error_stack}"
                 logging.error(error_msg)
-                await asyncio.sleep(interval_secs)
 
     async def check_and_confirm_partial(self, partial: PendingPartialRecord) -> None:
         """Check the remaining verifiction for this partial and optionally update points."""
@@ -255,8 +245,12 @@ class PartialProcessor(pool.Pool):
         Calculates the points of each farmer, and split the coin into XCH for each farmer
         proportionally to what they own and total pool points.
         """
-        distribute_block_reward_interval = 60
-        while True:
+        # Here we wait awhile before distributing xch.
+        # We probable don't want to distribute coin right after collecting,
+        # because two coins may be back to back; and farmers may not have time
+        # to earn points.
+        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=60)
+        while not await exit_watcher.is_set(exit_check_secs=3):
             try:
                 coin_records = await self.store.get_collected_coins()
                 total_amount_claimed = sum([c.amount for c in coin_records])
@@ -307,28 +301,16 @@ class PartialProcessor(pool.Pool):
                                             count=len(point_sum_dict))
                 else:
                     logging.info(f"No points for any farmer.")
-
-                # Here we wait awhile before distributing xch.
-                # We probable don't want to distribute coin right after collecting,
-                # because two coins may be back to back; and farmers may not have time
-                # to earn points.
-                await asyncio.sleep(distribute_block_reward_interval)
-            except asyncio.CancelledError:
-                logging.info("Cancelled distribute_block_reward_loop, closing.")
-                return
             except Exception as e:
                 error_stack = traceback.format_exc()
                 error_msg = f"Unexpected error in distribute_block_reward_loop: {e} {error_stack}"
                 await self.test.failed(error_msg)
                 logging.error(error_msg)
-                await asyncio.sleep(distribute_block_reward_interval)
+                await asyncio.sleep(interval_secs)
 
 
 def main():
-    try:
-        asyncio.run(pool.start_pool_processor(PartialProcessor))
-    except KeyboardInterrupt:
-        asyncio.run(pool.stop())
+    asyncio.run(pool.start_pool_processor(PartialProcessor))
 
 
 if __name__ == "__main__":

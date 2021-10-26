@@ -38,7 +38,7 @@ from chia.pools.pool_puzzles import get_most_recent_singleton_coin_from_coin_spe
 from .store.abstract import AbstractPoolStore
 from .store.mysql_store import MySqlPoolStore
 from .record import FarmerRecord, PendingPartialRecord, FarmerPointRecord
-from .util import error_dict, RequestMetadata, update_json_file
+from .util import error_dict, RequestMetadata, update_json_file, ExitWatcher
 from .live_test_case import LiveTest, LiveStat, Level
 from .node import Node
 from . import node  # For mocking.
@@ -79,9 +79,6 @@ class RewardProcessor(pool.Pool):
         # Don't scan anything before this height, for efficiency (for example pool start date)
         self.scan_start_height: uint32 = uint32(self.pool_config["scan_start_height"])
 
-        # Interval for scanning and collecting the pool rewards
-        self.collect_pool_rewards_interval = self.pool_config["collect_pool_rewards_interval"]
-
         # After this many confirmations, a transaction is considered final and irreversible
         self.confirmation_security_threshold = self.pool_config["confirmation_security_threshold"]
 
@@ -103,8 +100,6 @@ class RewardProcessor(pool.Pool):
         await self.node.stop()
         await self.test.stop()
         await self.stat.stop()
-        if self.collect_pool_rewards_loop_task is not None:
-            self.collect_pool_rewards_loop_task.cancel()
         await super().stop()
         logging.info('Reward Processor stopped.')
 
@@ -120,10 +115,10 @@ class RewardProcessor(pool.Pool):
         Iterates through the blockchain, looking for pool rewards, and claims them, creating a
         transaction to the pool's puzzle_hash.
         """
-        while True:
+        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=60)
+        while not await exit_watcher.is_set(exit_check_secs=3):
             try:
                 if not self.node.blockchain_state["sync"]["synced"]:
-                    await asyncio.sleep(60)
                     continue
                 coin_collected = 0
 
@@ -242,23 +237,19 @@ class RewardProcessor(pool.Pool):
 
                 if coin_collected:
                     await self.stat.add("collect_pool_rewards_loop", start_time, count=coin_collected)
-
-                await asyncio.sleep(self.collect_pool_rewards_interval)
-            except asyncio.CancelledError:
-                logging.info("Cancelled collect_pool_rewards_loop, closing")
-                return
             except Exception as e:
                 error_stack = traceback.format_exc()
                 erro_msg = f"Unexpected error in collect_pool_rewards_loop: {e} {error_stack}"
                 await self.test.failed(erro_msg)
                 logging.error(erro_msg)
-                await asyncio.sleep(self.collect_pool_rewards_interval)
 
     async def get_pay_to_singleton_phs_loop(self):
+        """Periodically checks database for new farmer singleton puzzle hashes.
+
+        These are hashes from new farmers joining the pool.
         """
-        Periodically checks database for new singleton puzzle hashes.
-        """
-        while True:
+        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=60)
+        while not await exit_watcher.is_set(exit_check_secs=3):
             try:
                 start_time = self.stat.start_time()
                 new_puzzle_hashes, self.phs_latest_index = await self.store.get_pay_to_singleton_phs(
@@ -268,23 +259,15 @@ class RewardProcessor(pool.Pool):
                     await self.test.passed()
                     await self.stat.add("get_pay_to_singleton_phs_loop", start_time,
                                         count=len(new_puzzle_hashes), level=Level.BASIC)
-                await asyncio.sleep(30)
-            except asyncio.CancelledError:
-                logging.info("Cancelled get_pay_to_singleton_phs_loop, closing")
-                return
             except Exception as e:
                 error_stack = traceback.format_exc()
                 error_msg = f"Unexpected error in get_pay_to_singleton_phs_loop: {e} {error_stack}"
                 await self.test.failed(error_msg)
                 logging.error(error_msg)
-                await asyncio.sleep(1)
 
 
 def main():
-    try:
-        asyncio.run(pool.start_pool_processor(RewardProcessor))
-    except KeyboardInterrupt:
-        asyncio.run(pool.stop())
+    asyncio.run(pool.start_pool_processor(RewardProcessor))
 
 
 if __name__ == "__main__":

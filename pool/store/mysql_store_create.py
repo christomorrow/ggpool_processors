@@ -200,7 +200,8 @@ async def create_table(loop, recreate_tables=False):
                     "name VARCHAR(100),"  # Node/wallet or module name (node/wallet/payment_processor).
                     "setting VARCHAR(100),"
                     "status VARCHAR(100),"
-                    "type VARCHAR(100)"  # Config type (process/src project name...etc)
+                    "type VARCHAR(100),"  # Config type (process/src project name...etc)
+                    "last_update DATETIME DEFAULT CURRENT_TIMESTAMP"
                     ")"
                 )
             )

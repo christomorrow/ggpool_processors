@@ -310,6 +310,22 @@ class ExitSignal:
         self._exit_set = True
 
 
+class ExitWatcher:
+
+    def __init__(self, exit_event: asyncio.Event, loop_interval_secs: int):
+        self.exit_event = exit_event
+        self.stop_watch = StopWatch(loop_interval_secs, first_run=True)
+
+    async def is_set(self, exit_check_secs=3):
+        """Returns False if exit event is set, True otherwise."""
+        while not self.stop_watch.expired():
+            await asyncio.sleep(exit_check_secs)
+            if self.exit_event.is_set():
+                return True
+        return self.exit_event.is_set()
+
+
+
 async def run_command(command, env=None, cwd=None, background=False):
     """Run command in subprocess."""
     # Create subprocess

@@ -48,7 +48,8 @@ class MySqlPoolStore(AbstractPoolStore):
                                                   user=USER, password=PASS,
                                                   db=self.db_name, loop=loop,
                                                   minsize=MIN_CONNECTION, maxsize=30,
-                                                  autocommit=True)
+                                                  autocommit=True,
+                                                  pool_recycle=360)
         if init_vm_name:
             await self.set_vm_name()
 
@@ -517,6 +518,7 @@ class MySqlPoolStore(AbstractPoolStore):
         async with self.pool() as (connection, cursor):
             # Don't allow |timestamp| to auto-update so we don't trigger new config event.
             await cursor.execute(
-                "UPDATE vm_configs SET status=%s, timestamp=timestamp WHERE vm_name=%s AND name=%s",
+                "UPDATE vm_configs SET status=%s, timestamp=timestamp, last_update=now() WHERE "
+                "vm_name=%s AND name=%s",
                 (status, self.vm_name, process_name))
             await connection.commit()

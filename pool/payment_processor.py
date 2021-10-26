@@ -36,7 +36,7 @@ from chia.pools.pool_puzzles import get_most_recent_singleton_coin_from_coin_spe
 from .store.abstract import AbstractPoolStore
 from .store.mysql_store import MySqlPoolStore
 from .record import FarmerRecord, PendingPartialRecord, FarmerPointRecord
-from .util import error_dict, RequestMetadata
+from .util import error_dict, RequestMetadata, ExitWatcher
 from .node import Node
 from .wallet import Wallet
 from . import pool
@@ -50,12 +50,8 @@ class PaymentProcessor(pool.Pool):
 
         # This is the list of payments that we have not sent yet, to farmers
         self.pending_payments: Optional[asyncio.Queue] = None
-
-        # Tasks (infinite While loops) for different purposes
-        self.create_payment_loop_task: Optional[asyncio.Task] = None
-        self.submit_payment_loop_task: Optional[asyncio.Task] = None
-        self.distribute_block_reward_loop_task: Optional[asyncio.Task] = None
         self.blockchain_fee: uint64 = 0.00001 * (10 ** 12)
+        self.exit_event = asyncio.Event()
 
     async def start(self):
         await super().start()
@@ -81,18 +77,13 @@ class PaymentProcessor(pool.Pool):
 
         self.pending_payments = asyncio.Queue()
         # These 3 needs to be serialized since they modify farmer.xch.
-        self.create_payment_loop_task = asyncio.create_task(self.create_payment_loop())  # Node.
-        self.submit_payment_loop_task = asyncio.create_task(self.submit_payment_loop())  # Node.
+        asyncio.create_task(self.create_payment_loop())  # Node.
+        asyncio.create_task(self.submit_payment_loop())  # Node.
 
         await self.test.passed()
         logging.info('Payment Processor started.')
 
     async def stop(self):
-        if self.create_payment_loop_task is not None:
-            self.create_payment_loop_task.cancel()
-        if self.submit_payment_loop_task is not None:
-            self.submit_payment_loop_task.cancel()
-
         await self.node.stop()
         await self.wallet.stop()
         await self.test.stop()
@@ -101,12 +92,12 @@ class PaymentProcessor(pool.Pool):
         logging.info('Payment Processor stopped.')
 
     async def create_payment_loop(self):
-        """
-        Selects farmers that reach `payout_threshold` and make payments.
+        """Selects farmers that reach `payout_threshold` and make payments.
+
         Save the transactions that we should make to `amount_to_distribute`.
         """
-        payment_interval = 60
-        while True:
+        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=30)
+        while not await exit_watcher.is_set(exit_check_secs=3):
             try:
                 # We wait for sync so there's no bottleneck making payments.
                 if not self.node.blockchain_state["sync"]["synced"]:
@@ -159,32 +150,27 @@ class PaymentProcessor(pool.Pool):
                         await self.test.passed()
                         await self.stat.add("create_payment_loop", start_time, count=len(farmer_xch_records))
                         await self.stat.add("pending_payments", self.pending_payments.qsize())
-
-                await asyncio.sleep(payment_interval)
-            except asyncio.CancelledError:
-                logging.info("Cancelled create_payments_loop, closing.")
-                return
             except Exception as e:
                 error_stack = traceback.format_exc()
                 error_msg = f"Unexpected error in create_payments_loop: {e} {error_stack}"
                 await self.test.failed(error_msg)
                 logging.error(error_msg)
-                await asyncio.sleep(payment_interval)
 
     async def wait_for_wallet_sync(self):
-        while True:
+        while not self.exit_event.is_set():
             await self.wallet.log_in_and_skip()
             if self.node.blockchain_state["sync"]["synced"] and self.wallet.synced:
                 return
             logging.info("Waiting for wallet to be synced...")
-            await asyncio.sleep(60)
+            await asyncio.sleep(30)
 
     async def submit_payment_loop(self):
         """Pull payments from queue and submit payment in bulk to blockchain."""
         await self.wait_for_wallet_sync()
         logging.info("Wallet synced.")
         await self.test.passed()
-        while True:
+        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=10)
+        while not await exit_watcher.is_set(exit_check_secs=3):
             try:
                 peak_height = self.node.blockchain_state["peak"].height
                 await self.wait_for_wallet_sync()
@@ -223,29 +209,21 @@ class PaymentProcessor(pool.Pool):
                     else:
                         logging.info(f"Confirmations: {peak_height - transaction.confirmed_at_height}")
                     await self.stat.add("submit_payment_loop.get_transaction", start_time, count=len(payment_targets))
-                    await asyncio.sleep(10)
 
                 await self.store.update_payment_status(payment_targets, True, transaction.confirmed_at_height)
                 logging.info(f"Successfully confirmed payments {payment_targets}")
                 await self.test.passed()
 
-            except asyncio.CancelledError:
-                logging.info("Cancelled submit_payment_loop, closing")
-                return
             except Exception as e:
                 # TODO(pool): retry transaction if failed.
                 await self.store.update_payment_status(payment_targets, False)
                 error_msg = f"Unexpected error in submit_payment_loop: {e}"
                 await self.test.failed(error_msg)
                 logging.error(error_msg)
-                await asyncio.sleep(10)
 
 
 def main():
-    try:
-        asyncio.run(pool.start_pool_processor(PaymentProcessor))
-    except KeyboardInterrupt:
-        asyncio.run(pool.stop())
+    asyncio.run(pool.start_pool_processor(PaymentProcessor))
 
 
 if __name__ == "__main__":

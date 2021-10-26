@@ -24,7 +24,7 @@ from chia.util.chia_logging import initialize_logging
 from chia.consensus.constants import ConsensusConstants
 from chia.util.config import load_config
 from chia.consensus.default_constants import DEFAULT_CONSTANTS
-from .util import deep_update, StopWatch, run_command, is_process_running, ExitSignal
+from .util import deep_update, StopWatch, run_command, is_process_running, ExitSignal, ExitWatcher
 from . import git_tool
 
 command_args = None
@@ -76,14 +76,13 @@ class Launcher:
     async def launcher_loop(self):
         """Periodically checks for new config and stop/start processes."""
         logging.info("Starting launcher.")
-        interval_secs = 10
         last_timestamp = 0
         task_states = {}
-        while not self.exit_event.is_set():
+        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=10)
+        while not await exit_watcher.is_set(exit_check_secs=3):
             try:
                 configs, last_timestamp = await self.store.get_vm_configs(last_timestamp)
                 if not configs:
-                    await asyncio.sleep(interval_secs)
                     continue
 
                 logging.info("Found new configs.")
@@ -108,14 +107,9 @@ class Launcher:
                         await self.start_task(name)
                     task_states[name] = setting
 
-                await asyncio.sleep(interval_secs)
-            except asyncio.CancelledError:
-                logging.info("Cancelled launcher_loop, closing")
-                return
             except Exception as e:
                 error_stack = traceback.format_exc()
                 logging.error(f"Unexpected error in launcher_loop: {error_stack}")
-                await asyncio.sleep(interval_secs)
 
     async def has_src_update(self, project: str, expected_version: str, stored_version: str):
         current_version = await git_tool.get_current_version(project)

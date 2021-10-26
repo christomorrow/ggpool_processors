@@ -21,21 +21,13 @@ from chia.util.chia_logging import initialize_logging
 from chia.consensus.constants import ConsensusConstants
 from chia.util.config import load_config
 from chia.consensus.default_constants import DEFAULT_CONSTANTS
-from .util import deep_update, ExitSignal, StopWatch
+from .util import deep_update, ExitSignal, StopWatch, ExitWatcher
 from . import loki_logger
 
 command_args = None
 parser = argparse.ArgumentParser(description='Run pool processor.')
 parser.add_argument('--mode', type=str, default="test", choices=["test", "sim", "prod"],
                     nargs='?', help='Mode to run.  Default None for test mode.')
-
-
-class LogLevel:
-     DEBUG = 0
-     INFO = 1  # For testnet only.
-     WARNING = 2  # Temporary enabling only.  Should be able to handle high traffic.
-     ERROR = 3  # Always on.
-     CRITICAL = 4  # Always on.
 
 
 class Pool:
@@ -45,12 +37,13 @@ class Pool:
         self.constants = constants
         self.store = MySqlPoolStore(db_name='chia')
         self.hostname = socket.gethostname()
+        self.exit_event = asyncio.Event()
+        self.tasks = []
         # Load local static config.
         with open(os.getcwd() + "/config.yaml") as f:
             self.pool_config: Dict = yaml.safe_load(f)
 
         self.pool_config_timestamp = 0
-        self.get_pool_configs_task: Optional[asyncio.Task] = None
         self.args, _ = parser.parse_known_args()
         self.process_name = re.sub(r'(?<!^)(?=[A-Z])', '_', self.__class__.__name__)
         self.setup_logging()
@@ -73,12 +66,13 @@ class Pool:
         await self.store.connect(init_vm_name=True)
         await self.load_pool_configs(is_first_load=True)
         self.pool_url = self.pool_config["pool_url"]
-        self.get_pool_configs_task = asyncio.create_task(self.get_pool_configs_loop())
+        self.tasks.append(asyncio.create_task(self.get_pool_configs_loop()))
         await self.store.update_process_status(self.process_name, "running")
 
     async def stop(self):
-        if self.get_pool_configs_task is not None:
-            self.get_pool_configs_task.cancel()
+        self.exit_event.set()
+        await asyncio.gather(*self.tasks)
+        # Stop database last.
         await self.store.update_process_status(self.process_name, "stopped")
         await self.store.close()
 
@@ -95,20 +89,13 @@ class Pool:
             raise Exception("Fail to load pool config.")
 
     async def get_pool_configs_loop(self):
-        """
-        Periodically checks for new config.
-        """
-        interval_secs = 60
-        while True:
+        """Periodically checks for new config."""
+        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=60)
+        while not await exit_watcher.is_set(exit_check_secs=3):
             try:
-                await asyncio.sleep(interval_secs)
                 await self.load_pool_configs(is_first_load=False)
-            except asyncio.CancelledError:
-                logging.info("Cancelled get_pool_configs_loop, closing")
-                return
             except Exception as e:
                 logging.error(f"Unexpected error in get_pool_configs_loop: {e}")
-                await asyncio.sleep(interval_secs)
 
 
 async def start_pool_processor(processor_cls: Type[Pool]):
@@ -126,3 +113,4 @@ async def start_pool_processor(processor_cls: Type[Pool]):
         await asyncio.sleep(3)
 
     await pool_processor.stop()
+    loki_logger.flush_logs()
