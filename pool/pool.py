@@ -93,7 +93,7 @@ class Pool:
     async def get_pool_configs_loop(self):
         """Periodically checks for new config."""
         exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=60)
-        while not await exit_watcher.is_set(exit_check_secs=3):
+        while not await exit_watcher.is_set():
             try:
                 await self.load_pool_configs(is_first_load=False)
             except Exception as e:

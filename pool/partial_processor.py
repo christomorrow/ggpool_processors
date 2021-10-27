@@ -113,7 +113,7 @@ class PartialProcessor(pool.Pool):
         Pulls new partials from database and create check_and_confirm_partial tasks.
         """
         exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=10)
-        while not await exit_watcher.is_set(exit_check_secs=3):
+        while not await exit_watcher.is_set():
             try:
                 # The points are based on the difficulty at the time of partial submission, not at
                 # the time of confirmation.
@@ -133,7 +133,7 @@ class PartialProcessor(pool.Pool):
     async def save_partial_loop(self):
         """Bulk save any checked valid and invalid partials."""
         exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=10)
-        while not await exit_watcher.is_set(exit_check_secs=3):
+        while not await exit_watcher.is_set():
             try:
                 if self.valid_partials:
                     async with self.store.lock:
@@ -237,7 +237,7 @@ class PartialProcessor(pool.Pool):
         # because two coins may be back to back; and farmers may not have time
         # to earn points.
         exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=60)
-        while not await exit_watcher.is_set(exit_check_secs=3):
+        while not await exit_watcher.is_set():
             try:
                 coin_records = await self.store.get_collected_coins()
                 total_amount_claimed = sum([c.amount for c in coin_records])

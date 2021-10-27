@@ -104,8 +104,7 @@ class Node:
     async def start(self):
         self_hostname = self.blockchain_config["self_hostname"]
         self.rpc_client = await FullNodeRpcClient.create(
-            self_hostname, uint16(self.rpc_port), DEFAULT_ROOT_PATH, self.blockchain_config
-        )
+            self_hostname, uint16(self.rpc_port), DEFAULT_ROOT_PATH, self.blockchain_config)
         self.blockchain_state = await self.rpc_client.get_blockchain_state()
         self.get_peak_loop_task = asyncio.create_task(self.get_peak_loop())
 

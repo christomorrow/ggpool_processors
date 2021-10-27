@@ -96,7 +96,7 @@ class PaymentProcessor(pool.Pool):
         Save the transactions that we should make to `amount_to_distribute`.
         """
         exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=30)
-        while not await exit_watcher.is_set(exit_check_secs=3):
+        while not await exit_watcher.is_set():
             try:
                 # We wait for sync so there's no bottleneck making payments.
                 if not self.node.blockchain_state["sync"]["synced"]:
@@ -164,7 +164,7 @@ class PaymentProcessor(pool.Pool):
         logging.info("Wallet synced.")
         await self.test.passed()
         exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=10)
-        while not await exit_watcher.is_set(exit_check_secs=3):
+        while not await exit_watcher.is_set():
             try:
                 peak_height = self.node.blockchain_state["peak"].height
                 await self.wait_for_wallet_sync()

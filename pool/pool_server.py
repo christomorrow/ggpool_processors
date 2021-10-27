@@ -139,7 +139,7 @@ class PoolServer(Pool):
         Periodically contacts the full node to get the latest state of the blockchain
         """
         exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=10)
-        while not await exit_watcher.is_set(exit_check_secs=3):
+        while not await exit_watcher.is_set():
             try:
                 # The points are based on the difficulty at the time of partial submission, not at the time of
                 # confirmation

@@ -114,7 +114,7 @@ class RewardProcessor(pool.Pool):
         transaction to the pool's puzzle_hash.
         """
         exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=60)
-        while not await exit_watcher.is_set(exit_check_secs=3):
+        while not await exit_watcher.is_set():
             try:
                 if not self.node.blockchain_state["sync"]["synced"]:
                     continue
@@ -244,7 +244,7 @@ class RewardProcessor(pool.Pool):
         These are hashes from new farmers joining the pool.
         """
         exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=60)
-        while not await exit_watcher.is_set(exit_check_secs=3):
+        while not await exit_watcher.is_set():
             try:
                 start_time = self.stat.start_time()
                 new_puzzle_hashes, self.phs_latest_index = await self.store.get_pay_to_singleton_phs(
