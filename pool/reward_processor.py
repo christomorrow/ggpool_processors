@@ -236,10 +236,7 @@ class RewardProcessor(pool.Pool):
                 if coin_collected:
                     await self.stat.add("collect_pool_rewards_loop", start_time, count=coin_collected)
             except Exception as e:
-                error_stack = traceback.format_exc()
-                erro_msg = f"Unexpected error in collect_pool_rewards_loop: {e} {error_stack}"
-                await self.test.failed(erro_msg)
-                logging.error(erro_msg)
+                await self.print_loop_error(e)
 
     async def get_pay_to_singleton_phs_loop(self):
         """Periodically checks database for new farmer singleton puzzle hashes.
@@ -258,10 +255,7 @@ class RewardProcessor(pool.Pool):
                     await self.stat.add("get_pay_to_singleton_phs_loop", start_time,
                                         count=len(new_puzzle_hashes), level=Level.BASIC)
             except Exception as e:
-                error_stack = traceback.format_exc()
-                error_msg = f"Unexpected error in get_pay_to_singleton_phs_loop: {e} {error_stack}"
-                await self.test.failed(error_msg)
-                logging.error(error_msg)
+                await self.print_loop_error(e)
 
 
 def main():

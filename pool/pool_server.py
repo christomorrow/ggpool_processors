@@ -156,9 +156,7 @@ class PoolServer(Pool):
                     await self.stat.add("add_partial_loop", start_time, level=Level.HIGH, count=len(partial_list))
                     await self.test.passed()
             except Exception as e:
-                error_stack = traceback.format_exc()
-                erro_msg = f"Unexpected error in put_pending_point_partials_loop: {e} {error_stack}"
-                logging.error(error_msg)
+                await self.print_loop_error(e)
 
     async def index(self, _) -> web.Response:
         return web.Response(text="Chia GGPool")
@@ -785,6 +783,7 @@ async def start_pool_server():
 
     await web_runner.cleanup()
     await pool_server.stop()
+    loki_logger.flush_logs()
 
 
 def main():

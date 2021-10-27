@@ -10,6 +10,8 @@ from multiprocessing import Queue
 import logging_loki
 import re
 import socket
+import traceback
+import inspect
 
 from typing import Dict, Optional, Set, List, Tuple, Callable, Type
 
@@ -99,6 +101,13 @@ class Pool:
 
     def add_task(self, task: Callable):
       self.tasks.append(asyncio.create_task(task()))
+
+    async def print_loop_error(self, e):
+        error_stack = traceback.format_exc()
+        loop_function_name = inspect.stack()[1].function
+        error_msg = f"Unexpected error in {loop_function_name}: {e} {error_stack}"
+        await self.test.failed(error_msg)
+        logging.error(error_msg)
 
 
 async def start_pool_processor(processor_cls: Type[Pool]):

@@ -127,13 +127,8 @@ class PartialProcessor(pool.Pool):
                         asyncio.create_task(self.check_and_confirm_partial(partial))
                     await self.test.passed()
                     await self.stat.add("confirm_partials_loop", start_time, count=len(pending_partials))
-            except asyncio.CancelledError:
-                logging.info("Cancelled confirm partials loop, closing")
-                return
             except Exception as e:
-                error_stack = traceback.format_exc()
-                erro_msg = f"Unexpected error in confirm_partials_loop: {e} {error_stack}"
-                logging.error(error_msg)
+                await self.print_loop_error(e)
 
     async def save_partial_loop(self):
         """Bulk save any checked valid and invalid partials."""
@@ -148,13 +143,8 @@ class PartialProcessor(pool.Pool):
                     async with self.store.lock:
                         await self.store.invalidate_partials(self.invalid_partials)
                         self.invalid_partials.clear()
-            except asyncio.CancelledError:
-                logging.info("Cancelled save_partial_loop, closing")
-                return
             except Exception as e:
-                error_stack = traceback.format_exc()
-                erro_msg = f"Unexpected error in save_partial_loop: {e} {error_stack}"
-                logging.error(error_msg)
+                await self.print_loop_error(e)
 
     async def check_and_confirm_partial(self, partial: PendingPartialRecord) -> None:
         """Check the remaining verifiction for this partial and optionally update points."""
@@ -215,10 +205,7 @@ class PartialProcessor(pool.Pool):
             await self.test.passed()
             await self.stat.add("check_and_confirm_partial", start_time)
         except Exception as e:
-            error_stack = traceback.format_exc()
-            error_msg = f"Exception in confirming partial: {e} {error_stack}"
-            await self.test.failed(f"test_check_and_confirm_partial: {error_msg}")
-            logging.error(error_msg)
+            await self.print_loop_error(e)
 
     async def get_point_sum_and_update_partials(self, has_coin_to_distribute: bool):
         """For all partials, move partial time window over and return the point sums."""
@@ -302,11 +289,7 @@ class PartialProcessor(pool.Pool):
                 else:
                     logging.info(f"No points for any farmer.")
             except Exception as e:
-                error_stack = traceback.format_exc()
-                error_msg = f"Unexpected error in distribute_block_reward_loop: {e} {error_stack}"
-                await self.test.failed(error_msg)
-                logging.error(error_msg)
-                await asyncio.sleep(interval_secs)
+                await self.print_loop_error(e)
 
 
 def main():

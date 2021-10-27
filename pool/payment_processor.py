@@ -103,12 +103,10 @@ class PaymentProcessor(pool.Pool):
                     warming_msg = "Node not synced, waiting..."
                     await self.test.failed(warming_msg)
                     logging.warning(warming_msg)
-                    await asyncio.sleep(10)
                     continue
 
                 if self.pending_payments.qsize() != 0:
                     logging.warning(f"Pending payments ({self.pending_payments.qsize()}), waiting.")
-                    await asyncio.sleep(5)
                     continue
 
                 logging.info("Starting to create payment")
@@ -150,10 +148,7 @@ class PaymentProcessor(pool.Pool):
                         await self.stat.add("create_payment_loop", start_time, count=len(farmer_xch_records))
                         await self.stat.add("pending_payments", self.pending_payments.qsize())
             except Exception as e:
-                error_stack = traceback.format_exc()
-                error_msg = f"Unexpected error in create_payments_loop: {e} {error_stack}"
-                await self.test.failed(error_msg)
-                logging.error(error_msg)
+                await self.print_loop_error(e)
 
     async def wait_for_wallet_sync(self):
         while not self.exit_event.is_set():
@@ -186,10 +181,7 @@ class PaymentProcessor(pool.Pool):
                     )
                     await self.stat.add("submit_payment_loop.send_transaction_multi", start_time)
                 except ValueError as e:
-                    error_msg = f"Error making payment: {e}"
-                    await self.test.failed(error_msg)
-                    logging.error(error_msg)
-                    await asyncio.sleep(10)
+                    await self.print_loop_error(e)
                     await self.pending_payments.put(payment_targets)
                     continue
 
@@ -216,9 +208,7 @@ class PaymentProcessor(pool.Pool):
             except Exception as e:
                 # TODO(pool): retry transaction if failed.
                 await self.store.update_payment_status(payment_targets, False)
-                error_msg = f"Unexpected error in submit_payment_loop: {e}"
-                await self.test.failed(error_msg)
-                logging.error(error_msg)
+                await self.print_loop_error(e)
 
 
 def main():
