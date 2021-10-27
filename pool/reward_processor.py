@@ -62,8 +62,6 @@ class RewardProcessor(pool.Pool):
         self.pool_coin_portion_to_collect = 1.75 * (10**12)
 
         self.discovered_coin_hashes: Set[bytes32] = set()
-        self.collect_pool_rewards_loop_task: Optional[asyncio.Task] = None
-        self.get_pay_to_singleton_phs_task: Optional[asyncio.Task] = None
 
     async def start(self):
         await super().start()
@@ -91,8 +89,8 @@ class RewardProcessor(pool.Pool):
         self.default_target_puzzle_hash: bytes32 = bytes32(decode_puzzle_hash(
             self.pool_config["default_target_address"]))
 
-        self.get_pay_to_singleton_phs_task = asyncio.create_task(self.get_pay_to_singleton_phs_loop())
-        self.collect_pool_rewards_loop_task = asyncio.create_task(self.collect_pool_rewards_loop())
+        self.add_task(self.get_pay_to_singleton_phs_loop)
+        self.add_task(self.collect_pool_rewards_loop)
         await self.test.passed()
         logging.info('Reward Processor started.')
 

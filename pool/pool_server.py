@@ -114,7 +114,7 @@ class PoolServer(Pool):
       self.default_target_puzzle_hash: bytes32 = bytes32(decode_puzzle_hash(self.pool_config["default_target_address"]))
 
       self.pending_point_partials = asyncio.Queue()
-      self.tasks.append(asyncio.create_task(self.put_pending_point_partials_loop()))
+      self.add_task(self.put_pending_point_partials_loop)
 
       await self.test.passed()
 

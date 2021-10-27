@@ -97,6 +97,9 @@ class Pool:
             except Exception as e:
                 logging.error(f"Unexpected error in get_pool_configs_loop: {e}")
 
+    def add_task(self, task: Callable):
+      self.tasks.append(asyncio.create_task(task()))
+
 
 async def start_pool_processor(processor_cls: Type[Pool]):
     # If you want to log to a file: use filename='example.log', encoding='utf-8'

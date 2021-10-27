@@ -90,9 +90,9 @@ class PartialProcessor(pool.Pool):
         self.pool_fee = self.pool_config["pool_fee"]
 
         self.all_farmer_partials = await self.store.get_all_partials(self.partial_window_time_secs)
-        asyncio.create_task(self.confirm_partials_loop())  # Node.
-        asyncio.create_task(self.distribute_block_reward_loop())
-        asyncio.create_task(self.save_partial_loop())
+        self.add_task(self.confirm_partials_loop)
+        self.add_task(self.distribute_block_reward_loop)
+        self.add_task(self.save_partial_loop)
 
         await self.test.passed()
         logging.info('Partial Processor started.')

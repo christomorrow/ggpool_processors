@@ -51,7 +51,6 @@ class PaymentProcessor(pool.Pool):
         # This is the list of payments that we have not sent yet, to farmers
         self.pending_payments: Optional[asyncio.Queue] = None
         self.blockchain_fee: uint64 = 0.00001 * (10 ** 12)
-        self.exit_event = asyncio.Event()
 
     async def start(self):
         await super().start()
@@ -77,8 +76,8 @@ class PaymentProcessor(pool.Pool):
 
         self.pending_payments = asyncio.Queue()
         # These 3 needs to be serialized since they modify farmer.xch.
-        asyncio.create_task(self.create_payment_loop())  # Node.
-        asyncio.create_task(self.submit_payment_loop())  # Node.
+        self.add_task(self.create_payment_loop)
+        self.add_task(self.submit_payment_loop)
 
         await self.test.passed()
         logging.info('Payment Processor started.')
