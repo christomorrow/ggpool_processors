@@ -33,3 +33,4 @@ def flush_logs():
     logger = logging.getLogger()
     for handler in logger.handlers:
         handler.flush()
+    logger.handlers = []

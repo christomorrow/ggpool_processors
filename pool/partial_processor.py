@@ -26,7 +26,6 @@ from chia.consensus.constants import ConsensusConstants
 from chia.util.ints import uint8, uint16, uint32, uint64
 from chia.util.byte_types import hexstr_to_bytes
 from chia.util.default_root import DEFAULT_ROOT_PATH
-from chia.rpc.full_node_rpc_client import FullNodeRpcClient
 from chia.full_node.signage_point import SignagePoint
 from chia.types.end_of_slot_bundle import EndOfSubSlotBundle
 from chia.types.blockchain_format.sized_bytes import bytes32
@@ -128,7 +127,8 @@ class PartialProcessor(pool.Pool):
                     await self.test.passed()
                     await self.stat.add("confirm_partials_loop", start_time, count=len(pending_partials))
             except Exception as e:
-                await self.print_loop_error(e)
+                error_msg = self.print_loop_error(e)
+                await self.test.failed(error_msg)
 
     async def save_partial_loop(self):
         """Bulk save any checked valid and invalid partials."""
@@ -144,7 +144,8 @@ class PartialProcessor(pool.Pool):
                         await self.store.invalidate_partials(self.invalid_partials)
                         self.invalid_partials.clear()
             except Exception as e:
-                await self.print_loop_error(e)
+                error_msg = self.print_loop_error(e)
+                await self.test.failed(error_msg)
 
     async def check_and_confirm_partial(self, partial: PendingPartialRecord) -> None:
         """Check the remaining verifiction for this partial and optionally update points."""
@@ -205,7 +206,8 @@ class PartialProcessor(pool.Pool):
             await self.test.passed()
             await self.stat.add("check_and_confirm_partial", start_time)
         except Exception as e:
-            await self.print_loop_error(e)
+            error_msg = self.print_loop_error(e)
+            await self.test.failed(error_msg)
 
     async def get_point_sum_and_update_partials(self, has_coin_to_distribute: bool):
         """For all partials, move partial time window over and return the point sums."""
@@ -251,7 +253,6 @@ class PartialProcessor(pool.Pool):
 
                 if not has_coin_to_distribute:
                     logging.debug(f"No coin to distribute: {total_amount_claimed}, skipping payout.")
-                    await asyncio.sleep(distribute_block_reward_interval)
                     continue
 
                 logging.info(f"Total amount claimed: {total_amount_claimed / (10 ** 12)}")
@@ -289,7 +290,8 @@ class PartialProcessor(pool.Pool):
                 else:
                     logging.info(f"No points for any farmer.")
             except Exception as e:
-                await self.print_loop_error(e)
+                error_msg = self.print_loop_error(e)
+                await self.test.failed(error_msg)
 
 
 def main():

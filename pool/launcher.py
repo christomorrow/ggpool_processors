@@ -13,7 +13,7 @@ import socket
 import psutil
 import traceback
 import signal
-
+from pathlib import Path
 from typing import Dict, Optional, Set, List, Tuple, Callable, Type
 
 from .store.mysql_store import MySqlPoolStore
@@ -23,9 +23,12 @@ from chia.util.default_root import DEFAULT_ROOT_PATH
 from chia.util.chia_logging import initialize_logging
 from chia.consensus.constants import ConsensusConstants
 from chia.util.config import load_config
+from chia.rpc.full_node_rpc_client import FullNodeRpcClient
 from chia.consensus.default_constants import DEFAULT_CONSTANTS
 from .util import deep_update, StopWatch, run_command, is_process_running, ExitSignal, ExitWatcher
 from . import git_tool
+from chia.util.ints import uint16
+from chia.rpc.wallet_rpc_client import WalletRpcClient
 
 command_args = None
 launcher_instance = None
@@ -49,7 +52,9 @@ class Launcher:
         self.main_loop_task = None
         self.task_loop_dict = {}
         self.hostname = socket.gethostname()
+        self.ip_address = socket.gethostbyname(self.hostname)
         self.exit_event = asyncio.Event()
+        self.blockchain_config = load_config(DEFAULT_ROOT_PATH, "config.yaml")
 
     async def start(self):
         loop = asyncio.get_event_loop()
@@ -70,7 +75,8 @@ class Launcher:
         await self.process_stat.stop()
         for role, task in self.task_loop_dict.items():
             task["exit_event"].set()
-        await asyncio.gather(*[t["task"] for t in self.task_loop_dict.values()])
+        if self.task_loop_dict:
+            await asyncio.wait([t["task"] for t in self.task_loop_dict.values()])
         await self.store.close()
 
     async def launcher_loop(self):
@@ -133,21 +139,21 @@ class Launcher:
     async def start_task(self, role: str):
         # TODO: Make sure new event don't override old event.
         logging.info("Starting task: %s", role)
+        exit_event = asyncio.Event()
         if role == "node":
-            await self.start_node()
+            task = asyncio.create_task(self.node_loop(exit_event))
         elif role == "wallet":
-            await self.start_wallet()
+            task = asyncio.create_task(self.wallet_loop(exit_event))
         else:
-            exit_event = asyncio.Event()
             task = asyncio.create_task(self.pool_process_loop(role, exit_event))
-            task.add_done_callback(_handle_task_result)
-            self.task_loop_dict[role] = {
-                "task": task,
-                "exit_event": exit_event
-            }
+        task.add_done_callback(_handle_task_result)
+        self.task_loop_dict[role] = {
+            "task": task,
+            "exit_event": exit_event
+        }
 
-    async def start_node(self):
-        """Run and monitor a node or wallet process."""
+    async def node_loop(self, exit_event: asyncio.Event):
+        """Run and monitor node process."""
         result = await self.chia_command("chia show -s")
         if "Current Blockchain Status" in result:
             logging.info("Node already started.")
@@ -156,10 +162,40 @@ class Launcher:
             if ("chia_full_node: started" in result or "Already running" in result):
                 # TODO: Report successful/fail node start in loop below.
                 logging.info("Node started.")
-        await self.store.update_process_status("node", "started")
+        await self.store.update_process_status("node", "started", self.ip_address)
 
-    async def start_wallet(self):
-        """Run and monitor a node or wallet process."""
+        rpc_client = await FullNodeRpcClient.create(
+            self.ip_address,
+            uint16(self.pool_config["node_rpc_port"]),
+            DEFAULT_ROOT_PATH, self.blockchain_config)
+
+        stored_status = False
+        while not exit_event.is_set():
+            await asyncio.sleep(10)
+            try:
+                blockchain_state = await rpc_client.get_blockchain_state()
+                is_synced = blockchain_state["sync"]["synced"]
+                if is_synced:
+                    if not stored_status:
+                        await self.store.update_process_status("node", "synced")
+                        stored_status = is_synced
+                else:
+                    progress_height = blockchain_state["sync"]["sync_progress_height"]
+                    tip_height = blockchain_state["sync"]["sync_tip_height"]
+                    if tip_height > 0:
+                        synced_percent = "%.1f%%" % ((progress_height / float(tip_height)) * 100)
+                        if progress_height < tip_height and last_progress_height == progress_height:
+                            synced_percent = str(synced_percent) + " stuck"
+                        await self.store.update_process_status("node", synced_percent)
+            except Exception as e:
+                error_stack = traceback.format_exc()
+                logging.error(f"Unexpected error in monitor_system_resource_loop: {error_stack}")
+
+        rpc_client.close()
+        await rpc_client.await_closed()
+
+    async def wallet_loop(self, exit_event: asyncio.Event):
+        """Run and monitor wallet process."""
         result = await self.chia_command("echo '1' | chia wallet show")
         if "Sync status:" in result:
             logging.info("Wallet already started.")
@@ -167,7 +203,38 @@ class Launcher:
             # Wallet may take a minute to start.
             await self.chia_command("chia start wallet-only", run_init=True, background=True)
             # TODO: Check and log when wallet starts up.
-        await self.store.update_process_status("wallet", "started")
+        await self.store.update_process_status("wallet", "started", self.ip_address)
+
+        rpc_client = await WalletRpcClient.create(
+            self.ip_address, uint16(self.pool_config["wallet_rpc_port"]),
+            DEFAULT_ROOT_PATH, self.blockchain_config)
+
+        logged_in = False
+        stored_status = None
+        while not exit_event.is_set():
+            await asyncio.sleep(10)
+            try:
+                if not logged_in:
+                    response = await rpc_client.log_in_and_skip(self.pool_config["wallet_fingerprint"])
+                    if response["success"]:
+                        logged_in = True
+                    else:
+                        logged_in = False
+                        logging.error(f"Error logging in: {response['error']}. "
+                                      "Make sure your config fingerprint is correct.")
+                    logging.info(f"Logging in: {response}")
+                if logged_in:
+                    synced = await rpc_client.get_synced()
+                    if synced:
+                        if not stored_status:
+                            await self.store.update_process_status("wallet", "synced")
+                            stored_status = synced
+                    else:
+                        await self.store.update_process_status("wallet", "not synced")
+
+            except Exception as e:
+                error_stack = traceback.format_exc()
+                logging.error(f"Unexpected error in monitor_system_resource_loop: {error_stack}")
 
     async def stop_wallet(self):
         result = await self.chia_command("chia stop wallet-only")
@@ -227,7 +294,7 @@ class Launcher:
                 new_net_value = psutil.net_io_counters().bytes_sent + psutil.net_io_counters().bytes_recv
                 net_value = new_net_value - net_value
                 await self.resource_stat.add(
-                    "net", "%.2f" % convert_to_gbit(net_value), method="avg", type="resource")
+                    "net", "%.2f" % (convert_to_gbit(net_value) / 1000), method="avg", type="resource")
 
                 if hdd_update_watch.expired():
                     hdd = psutil.disk_usage('/')
@@ -265,9 +332,10 @@ class Launcher:
 
     def get_chia_root_path(self):
         if self.args.mode == "prod":
-            return os.path.expanduser(self.pool_config["mainnet_path"])
+            root_path = os.path.expanduser(self.pool_config["mainnet_path"])
         else:
-            return os.path.expanduser(self.pool_config["testnet_path"])
+            root_path = os.path.expanduser(self.pool_config["testnet_path"])
+        return Path(root_path).resolve()
 
 
 def _handle_task_result(task: asyncio.Task) -> None:

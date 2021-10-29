@@ -38,7 +38,6 @@ from chia.consensus.pot_iterations import calculate_iterations_quality
 from chia.util.bech32m import decode_puzzle_hash
 
 from . import node, util  # For mocking.
-from .singleton import get_coin_spend
 from .record import FarmerRecord, TestResultRecord
 from .pool import Pool
 from . import pool
@@ -56,6 +55,8 @@ from chia.pools.pool_puzzles import (
     get_delayed_puz_info_from_launcher_spend,
     launcher_id_to_p2_puzzle_hash,
 )
+from . import loki_logger
+from pool.rpc_pool import RpcPool
 
 
 class PoolServer(Pool):
@@ -75,7 +76,12 @@ class PoolServer(Pool):
 
     async def start(self):
       await super().start()
-      self.node = node.Node(self.blockchain_config, self.pool_config, self.constants, self.store, self.args)
+      self.node = Node(
+          blockchain_config=self.blockchain_config,
+          pool_config=self.pool_config,
+          constants=self.constants,
+          store=self.store,
+          args=self.args)
       self.test = LiveTest("PoolServer", self.store, self.pool_config)
       self.stat = LiveStat("PoolServer", self.store, self.pool_config)
       await self.test.start()
@@ -130,6 +136,7 @@ class PoolServer(Pool):
         logging.info("Pool Server stopped.")
 
     def setup_mock(self):
+        # TODO: move to rpc_pool?
         mock.patch.object(util, 'check_authentication_token', return_value=None).start()
         mock.patch.object(node.Node, 'get_recent_signage_point_or_eos',
                           new=self.node.get_recent_signage_point_or_eos_mock).start()
@@ -156,9 +163,16 @@ class PoolServer(Pool):
                     await self.stat.add("add_partial_loop", start_time, level=Level.HIGH, count=len(partial_list))
                     await self.test.passed()
             except Exception as e:
-                await self.print_loop_error(e)
+                error_msg = self.print_loop_error(e)
+                await self.test.failed(error_msg)
 
     async def index(self, _) -> web.Response:
+        """Root endpoint for pool server.
+
+        Web load balancer ping this endpoint for health check.
+        """
+        if not self.node.is_synced():
+            return web.Response(status=500, text="{}")
         return web.Response(text="Chia GGPool")
 
     @Limit(max_calls=500)
@@ -505,9 +519,8 @@ class PoolServer(Pool):
                 return error_dict(PoolErrorCode.INVALID_SIGNATURE, f"Invalid signature.")
 
             start_time = self.stat.start_time()
-            launcher_coin: Optional[CoinRecord] = await self.node.rpc_client.get_coin_record_by_name(
-                request.payload.launcher_id
-            )
+            launcher_coin: Optional[CoinRecord] = await self.node.get_coin_record_by_name(
+                request.payload.launcher_id)
             await self.stat.add('add_farmer.get_coin_record_by_name', start_time)
 
             if launcher_coin is None or not launcher_coin.spent:
@@ -515,7 +528,7 @@ class PoolServer(Pool):
               return error_dict(PoolErrorCode.REQUEST_FAILED, f"Server internal error.")
 
             start_time = self.stat.start_time()
-            launcher_solution: Optional[CoinSpend] = await get_coin_spend(self.node.rpc_client, launcher_coin)
+            launcher_solution: Optional[CoinSpend] = await self.node.get_coin_spend(launcher_coin)
             await self.stat.add('add_farmer.get_coin_spend', start_time)
             delay_time, delay_puzzle_hash = get_delayed_puz_info_from_launcher_spend(launcher_solution)
 
@@ -762,7 +775,6 @@ async def start_pool_server():
             web.get("/login", wrap_http_handler(pool_server.get_login)),
         ]
     )
-    app.router.add_static('/', pool_server.pool_config["home_page"])
     web_runner = aiohttp.web.AppRunner(app, access_log=None)
     await web_runner.setup()
     ssl_context = None

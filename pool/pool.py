@@ -12,6 +12,7 @@ import re
 import socket
 import traceback
 import inspect
+from pathlib import Path
 
 from typing import Dict, Optional, Set, List, Tuple, Callable, Type
 
@@ -102,18 +103,17 @@ class Pool:
     def add_task(self, task: Callable):
       self.tasks.append(asyncio.create_task(task()))
 
-    async def print_loop_error(self, e):
+    def print_loop_error(self, e):
         error_stack = traceback.format_exc()
         loop_function_name = inspect.stack()[1].function
         error_msg = f"Unexpected error in {loop_function_name}: {e} {error_stack}"
-        await self.test.failed(error_msg)
         logging.error(error_msg)
+        return error_msg
 
 
 async def start_pool_processor(processor_cls: Type[Pool]):
     # If you want to log to a file: use filename='example.log', encoding='utf-8'
     logging.basicConfig(level=logging.DEBUG)
-
     blockchain_config = load_config(DEFAULT_ROOT_PATH, "config.yaml")
     overrides = blockchain_config["network_overrides"]["constants"][blockchain_config["selected_network"]]
     constants: ConsensusConstants = DEFAULT_CONSTANTS.replace_str_to_bytes(**overrides)
@@ -125,4 +125,3 @@ async def start_pool_processor(processor_cls: Type[Pool]):
         await asyncio.sleep(3)
 
     await pool_processor.stop()
-    loki_logger.flush_logs()

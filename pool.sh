@@ -6,8 +6,8 @@
 #  pool.sh node start
 
 LOCAL_SRC_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null 2>&1 && pwd )"
-CHIA_ROOT=~/.chia/testnet7
-CHIA_BLOCKCHAIN_PATH=~/chia-blockchain
+export CHIA_ROOT=/home/ubuntu/.chia/testnet7
+CHIA_BLOCKCHAIN_PATH=/home/ubuntu/chia-blockchain
 WALLET_ID=3844841818
 
 # Exit when any command fails.
@@ -80,7 +80,7 @@ function run_program {
     else
        echo "Uknown args." && exit
     fi
-    sudo CHIA_ROOT="$CHIA_ROOT" ./venv/bin/python -m "$bin_name" "$arg2" &
+    ./venv/bin/python -m "$bin_name" "$arg2" &
 }
 
 function server {
@@ -140,18 +140,11 @@ function launcher {
     _check_and_update
 }
 
-function activate () {
-  cd "${CHIA_BLOCKCHAIN_PATH}"
-  . ./activate
-  export CHIA_ROOT=${CHIA_ROOT}
-  chia configure -t true
-}
-
 function node {
     local arg="${command_args[0]}"
     cd "${CHIA_BLOCKCHAIN_PATH}"
     . ./activate
-    export CHIA_ROOT=${CHIA_ROOT}
+    #export CHIA_ROOT=${CHIA_ROOT}
     chia configure -t true
     if [ "$arg" == "start" ]; then
         chia init --fix-ssl-permissions

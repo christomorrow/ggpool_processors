@@ -50,6 +50,7 @@ class MySqlPoolStore(AbstractPoolStore):
                                                   minsize=MIN_CONNECTION, maxsize=30,
                                                   autocommit=True,
                                                   pool_recycle=360)
+        self.vm_name = ""
         if init_vm_name:
             await self.set_vm_name()
 
@@ -59,9 +60,10 @@ class MySqlPoolStore(AbstractPoolStore):
                 "SELECT value FROM pool_configs WHERE hostname=%s AND name='vm_name'",
                 (self.hostname),
             )
-            self.vm_name = await cursor.fetchone()
-            if not self.vm_name:
+            row = await cursor.fetchone()
+            if not row:
                 raise ValueError("vm_name not defined for %s" % self.hostname)
+            self.vm_name = row[0]
 
     async def execute_query(self, query: str, rows: Sequence[Tuple]):
         async with self.pool() as (connection, cursor):
@@ -514,11 +516,27 @@ class MySqlPoolStore(AbstractPoolStore):
                 configs[row[1]] = (row[2], row[3], row[4])
             return VmConfig(configs), timestamp
 
-    async def update_process_status(self, process_name: str, status: str):
+    async def update_process_status(self, process_name: str, status: str, ip_address: str=None):
         async with self.pool() as (connection, cursor):
             # Don't allow |timestamp| to auto-update so we don't trigger new config event.
-            await cursor.execute(
-                "UPDATE vm_configs SET status=%s, timestamp=timestamp, last_update=now() WHERE "
-                "vm_name=%s AND name=%s",
-                (status, self.vm_name, process_name))
+            if ip_address:
+                await cursor.execute(
+                    "UPDATE vm_configs SET status=%s, timestamp=timestamp, last_update=now(), "
+                    "ip_address=%s WHERE vm_name=%s AND name=%s",
+                    (status, ip_address, self.vm_name, process_name))
+            else:
+                await cursor.execute(
+                    "UPDATE vm_configs SET status=%s, timestamp=timestamp, last_update=now() WHERE "
+                    "vm_name=%s AND name=%s",
+                    (status, self.vm_name, process_name))
             await connection.commit()
+
+    async def get_rpc_client_ips(self, process_name:str, region: str) -> List[str]:
+        """Returns a list of rpc clients available for this machine."""
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                "SELECT ip_address FROM vm_configs WHERE name=%s AND setting='start' "
+                "AND status!='stopped' AND (region=%s OR vm_name=%s)",
+                (process_name, region, self.vm_name))
+            rows = await cursor.fetchall()
+            return set(r[0] for r in rows if r[0])

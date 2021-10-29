@@ -11,6 +11,7 @@ import os
 import traceback
 import json
 import pprint
+import socket
 from asyncio import Task
 from math import floor
 from typing import Dict, Optional, Set, List, Tuple, Callable
@@ -49,7 +50,8 @@ from chia.types.blockchain_format.classgroup import ClassgroupElement
 from .store.abstract import AbstractPoolStore
 from .store.mysql_store import MySqlPoolStore
 from .record import FarmerRecord, PendingPartialRecord
-from .util import error_dict, RequestMetadata
+from .util import error_dict, RequestMetadata, create_task
+from .rpc_pool import RpcClient, RpcPool
 
 from blspy import G2Element
 from chia.consensus.coinbase import pool_parent_id
@@ -73,17 +75,19 @@ class Node:
         blockchain_config: Dict,
         pool_config: Dict,
         constants: ConsensusConstants,
-        pool_store: Optional[AbstractPoolStore],
+        store: Optional[AbstractPoolStore],
         args=None
     ):
         self.blockchain_config = blockchain_config
         self.constants = constants
-        self.store: AbstractPoolStore = pool_store
-        self.rpc_client: Optional[FullNodeRpcClient] = None
-        self.rpc_port = pool_config["node_rpc_port"]
-        self.follow_singleton_tasks: Dict[bytes32, asyncio.Task] = {}
+        self.store: AbstractPoolStore = store
         self.args = args
+        rpc_kwargs = {
+            "blockchain_config": self.blockchain_config,
+            "rpc_port": pool_config["node_rpc_port"]}
+        self.rpc_pool = RpcPool(NodeRpcClient, pool_config["region"], store, **rpc_kwargs)
 
+        self.follow_singleton_tasks: Dict[bytes32, asyncio.Task] = {}
         # After this many confirmations, a transaction is considered final and irreversible
         self.confirmation_security_threshold = pool_config["confirmation_security_threshold"]
 
@@ -92,48 +96,29 @@ class Node:
         # This number should not be changed, since users will put this into their singletons
         self.relative_lock_height = uint32(pool_config["relative_lock_height"])
 
-        # Keeps track of the latest state of our node
-        self.blockchain_state = {"peak": None}
-
         self.recent_eos_cache: LRUCache = LRUCache(30000)
         self.recent_signage_point_cache: LRUCache = LRUCache(30000)
         # Very short expire time to avoid reverted signage point or eos.
         self.sp_or_eos_cache_expire_time_secs = 2
         self._test_data = {}
-
-    async def start(self):
-        self_hostname = self.blockchain_config["self_hostname"]
-        self.rpc_client = await FullNodeRpcClient.create(
-            self_hostname, uint16(self.rpc_port), DEFAULT_ROOT_PATH, self.blockchain_config)
-        self.blockchain_state = await self.rpc_client.get_blockchain_state()
-        self.get_peak_loop_task = asyncio.create_task(self.get_peak_loop())
-
-        if self.args is not None and self.args.mode == 'sim':
+        if self.args is not None and self.args.mode == "sim":
             self.load_test_data()
 
-    async def stop(self):
-        if self.get_peak_loop_task is not None:
-            self.get_peak_loop_task.cancel()
-        self.rpc_client.close()
-        await self.rpc_client.await_closed()
+    async def start(self):
+        await self.rpc_pool.start()
 
-    def load_test_data(self):
-        self.test_coin = None
-        self.absorbed_test_coin = set()
-        self.test_challenges = {}
-        with open(os.getcwd() + "/tests/sample_partial_request.json") as fp:
-            data = json.load(fp)
-            for row in data:
-                sp_hash = hexstr_to_bytes(row["partial"]["payload"]["sp_hash"])
-                self.test_challenges[sp_hash] = row["cc_vdf_challenge"]
+    async def stop(self):
+        await self.rpc_pool.stop()
 
     async def get_recent_signage_point_or_eos(self, sp_hash, end_of_sub_slot):
+        # Try twice in case blockchain data hasn't caught up.
         for _ in range(2):
             if end_of_sub_slot:
                 eos_cache = self.recent_eos_cache.get(sp_hash)
                 if eos_cache and (time.time() - eos_cache[1]) < self.sp_or_eos_cache_expire_time_secs:
                     return eos_cache[0]
-                response = await self.rpc_client.get_recent_signage_point_or_eos(None, sp_hash)
+                async with self.rpc_pool as rpc:
+                    response = await rpc.client.get_recent_signage_point_or_eos(None, sp_hash)
                 if response:
                     self.recent_eos_cache.put(sp_hash, (response, time.time()))
                     return response
@@ -141,18 +126,20 @@ class Node:
                 sp_cache = self.recent_signage_point_cache.get(sp_hash)
                 if sp_cache and (time.time() - sp_cache[1]) < self.sp_or_eos_cache_expire_time_secs:
                     return sp_cache[0]
-                response = await self.rpc_client.get_recent_signage_point_or_eos(sp_hash, None)
+                async with self.rpc_pool as rpc:
+                    response = await rpc.client.get_recent_signage_point_or_eos(sp_hash, None)
                 if response:
                     self.recent_signage_point_cache.put(sp_hash, (response, time.time()))
                     return response
-            # Try again after 10 seconds in case we just didn't yet receive the signage point
+            # Try again after 10 seconds in case we just didn't yet receive the signage point.
             await asyncio.sleep(10)
         return None
 
     async def get_recent_signage_point_or_eos_mock(self, sp_hash, end_of_sub_slot):
         """Returns a valid mock signage point info dict."""
         # Run anyway to simulate blockchain query even though this returns None.
-        await self.rpc_client.get_recent_signage_point_or_eos(None, sp_hash)
+        async with self.rpc_pool as rpc:
+            await rpc.client.get_recent_signage_point_or_eos(None, sp_hash)
 
         # From actual node get_recent_signage_point_or_eos response (VDFInfo(challenge=<bytes32: ee2d0bd43515f9414e8650ddeb8670e8beb37aa992d3048f5bed226b190c0ae2>)
         challenge = bytes.fromhex(self.test_challenges[sp_hash]) # Coordinate with sample_partial.
@@ -165,7 +152,9 @@ class Node:
         }
 
     async def get_coin_records_by_puzzle_hashes(self, scan_phs, include_spent_coins, start_height):
-        return await self.rpc_client.get_coin_records_by_puzzle_hashes(scan_phs, include_spent_coins, start_height)
+        async with self.rpc_pool as rpc:
+            return await rpc.client.get_coin_records_by_puzzle_hashes(
+                scan_phs, include_spent_coins, start_height)
 
     def get_test_coin(self):
         with open(os.getcwd() + "/tests/sample_coins.json") as fp:
@@ -178,7 +167,10 @@ class Node:
 
     async def get_coin_records_by_puzzle_hashes_mock(self, scan_phs, include_spent_coins, start_height):
         # Run anyway to simulate blockchain query even though this returns None.
-        await self.rpc_client.get_coin_records_by_puzzle_hashes(scan_phs, include_spent_coins, start_height)
+        async with self.rpc_pool as rpc:
+            await rpc.client.get_coin_records_by_puzzle_hashes(scan_phs, include_spent_coins, start_height)
+            confirmed_block_index = rpc.blockchain_state["peak"].height - self.confirmation_security_threshold
+            spent_block_index = rpc.blockchain_state["peak"].height
 
         self.test_coin = self.get_test_coin()
         if not self.test_coin:
@@ -190,45 +182,13 @@ class Node:
         coin = Coin.from_json_dict(coin_dict)
         coin_record = CoinRecord(
             coin=coin,
-            confirmed_block_index=self.blockchain_state["peak"].height - self.confirmation_security_threshold,
-            spent_block_index=self.blockchain_state["peak"].height,
+            confirmed_block_index=confirmed_block_index,
+            spent_block_index=spent_block_index,
             spent=False,
             coinbase=True,
             timestamp=time.time()
         )
         return [coin_record]
-
-    async def get_peak_loop(self):
-        """
-        Periodically contacts the full node to get the latest state of the blockchain
-        """
-        stored_status = None
-        last_progress_height = 0
-        while True:
-            try:
-                self.blockchain_state = await self.rpc_client.get_blockchain_state()
-                is_synced = self.blockchain_state["sync"]["synced"]
-                if is_synced:
-                    if not stored_status:
-                        await self.store.update_process_status("node", "synced")
-                        stored_status = is_synced
-                else:
-                    progress_height = self.blockchain_state["sync"]["sync_progress_height"]
-                    tip_height = self.blockchain_state["sync"]["sync_tip_height"]
-                    if tip_height > 0:
-                        synced_percent = "%.1f%%" % ((progress_height / float(tip_height)) * 100)
-                        if progress_height < tip_height and last_progress_height == progress_height:
-                            synced_percent = str(synced_percent) + " stuck"
-                        await self.store.update_process_status("node", synced_percent)
-
-                await asyncio.sleep(30)
-            except asyncio.CancelledError:
-                logging.info("Cancelled get_peak_loop, closing")
-                return
-            except Exception as e:
-                error_stack = traceback.format_exc()
-                logging.error(f"Unexpected error in get_peak_loop: {error_stack}")
-                await asyncio.sleep(30)
 
     async def get_and_validate_singleton_state(
         self, launcher_id: bytes32
@@ -247,7 +207,6 @@ class Node:
                 self.get_singleton_state(
                     launcher_id,
                     farmer_rec,
-                    self.blockchain_state["peak"].height,
                     self.confirmation_security_threshold,
                     self.constants.GENESIS_CHALLENGE,
                 )
@@ -283,11 +242,12 @@ class Node:
             logging.info(f"Invalid singleton state {singleton_tip_state.state} for launcher_id {launcher_id}")
             is_pool_member = False
         elif singleton_tip_state.state == PoolSingletonState.LEAVING_POOL.value:
-            coin_record: Optional[CoinRecord] = await self.rpc_client.get_coin_record_by_name(
+            coin_record: Optional[CoinRecord] = await self.get_coin_record_by_name(
                 buried_singleton_tip.coin.name()
             )
             assert coin_record is not None
-            if self.blockchain_state["peak"].height - coin_record.confirmed_block_index > self.relative_lock_height:
+            peak_height = await self.get_peak_height()
+            if peak_height - coin_record.confirmed_block_index > self.relative_lock_height:
                 logging.info(f"launcher_id {launcher_id} got enough confirmations to leave the pool")
                 is_pool_member = False
 
@@ -306,15 +266,124 @@ class Node:
             )
         return buried_singleton_tip, buried_singleton_tip_state, is_pool_member
 
+    async def get_singleton_state(
+        self,
+        launcher_id: bytes32,
+        farmer_record: Optional[FarmerRecord],
+        confirmation_security_threshold: int,
+        genesis_challenge: bytes32,
+    ) -> Optional[Tuple[CoinSpend, PoolState, PoolState]]:
+        try:
+            if farmer_record is None:
+                launcher_coin: Optional[CoinRecord] = await self.get_coin_record_by_name(launcher_id)
+                if launcher_coin is None:
+                    log.warning(f"Can not find genesis coin {launcher_id}")
+                    return None
+                if not launcher_coin.spent:
+                    log.warning(f"Genesis coin {launcher_id} not spent")
+                    return None
+
+                last_spend: Optional[CoinSpend] = await self.get_coin_spend(launcher_coin)
+                delay_time, delay_puzzle_hash = get_delayed_puz_info_from_launcher_spend(last_spend)
+                saved_state = solution_to_extra_data(last_spend)
+                assert last_spend is not None and saved_state is not None
+            else:
+                last_spend = farmer_record.singleton_tip
+                saved_state = farmer_record.singleton_tip_state
+                delay_time = farmer_record.delay_time
+                delay_puzzle_hash = farmer_record.delay_puzzle_hash
+
+            saved_spend = last_spend
+            last_not_none_state: PoolState = saved_state
+            assert last_spend is not None
+
+            last_coin_record: Optional[CoinRecord] = await self.get_coin_record_by_name(
+                last_spend.coin.name())
+            assert last_coin_record is not None
+
+            while True:
+                # Get next coin solution
+                next_coin: Optional[Coin] = get_most_recent_singleton_coin_from_coin_spend(last_spend)
+                if next_coin is None:
+                    # This means the singleton is invalid.
+                    return None
+                next_coin_record: Optional[CoinRecord] = await self.get_coin_record_by_name(next_coin.name())
+                assert next_coin_record is not None
+
+                if not next_coin_record.spent:
+                    if not validate_puzzle_hash(
+                        launcher_id,
+                        delay_puzzle_hash,
+                        delay_time,
+                        last_not_none_state,
+                        next_coin_record.coin.puzzle_hash,
+                        genesis_challenge,
+                    ):
+                        log.warning(f"Invalid singleton puzzle_hash for {launcher_id}")
+                        return None
+                    break
+
+                last_spend: Optional[CoinSpend] = await self.get_coin_spend(next_coin_record)
+                assert last_spend is not None
+
+                pool_state: Optional[PoolState] = solution_to_extra_data(last_spend)
+
+                if pool_state is not None:
+                    last_not_none_state = pool_state
+                peak_height = await self.get_peak_height()
+                if peak_height - confirmation_security_threshold >= next_coin_record.spent_block_index:
+                    # There is a state transition, and it is sufficiently buried
+                    saved_spend = last_spend
+                    saved_state = last_not_none_state
+
+            return saved_spend, saved_state, last_not_none_state
+        except Exception as e:
+            logging.error(f"Error getting singleton: {e}")
+            return None
+
+    async def get_coin_spend(self, coin_record: CoinRecord) -> Optional[CoinSpend]:
+        if not coin_record.spent:
+            return None
+        async with self.rpc_pool as rpc:
+            return await rpc.client.get_puzzle_and_solution(
+                coin_record.coin.name(), coin_record.spent_block_index)
+
+    async def push_tx(self, spend_bundle: SpendBundle) -> Dict:
+        async with self.rpc_pool as rpc:
+            return await rpc.client.push_tx(spend_bundle)
+
+    async def push_tx_mock(self, spend_bundle: SpendBundle) -> Dict:
+        # Run and ignore DOUBLE_SPEND error to simulate blockchain calls.
+        try:
+            async with self.rpc_pool as rpc:
+                await rpc.client.push_tx(spend_bundle)
+        except ValueError as e:
+            if "DOUBLE_SPEND" not in str(e):
+                raise e
+        return {"status": "SUCCESS"}
+
+    def load_test_data(self):
+        self.test_coin = None
+        self.absorbed_test_coin = set()
+        self.test_challenges = {}
+        with open(os.getcwd() + "/tests/sample_partial_request.json") as fp:
+            data = json.load(fp)
+            for row in data:
+                sp_hash = hexstr_to_bytes(row["partial"]["payload"]["sp_hash"])
+                self.test_challenges[sp_hash] = row["cc_vdf_challenge"]
+
+    async def get_coin_record_by_name(self, launcher_id) -> Optional[CoinRecord]:
+        async with self.rpc_pool as rpc:
+            return await rpc.client.get_coin_record_by_name(launcher_id)
+
     async def create_absorb_transaction(
         self,
         farmer_record: FarmerRecord,
-        peak_height: uint32,
         reward_coin_records: List[CoinRecord],
         genesis_challenge: bytes32,
     ) -> Optional[SpendBundle]:
         singleton_state_tuple: Optional[Tuple[CoinSpend, PoolState, PoolState]] = await self.get_singleton_state(
-            farmer_record.launcher_id, farmer_record, peak_height, 0, genesis_challenge
+            farmer_record.launcher_id, farmer_record, 0, genesis_challenge
         )
         if singleton_state_tuple is None:
             log.info(f"Invalid singleton {farmer_record.launcher_id}.")
@@ -327,9 +396,8 @@ class Node:
             log.info(f"Don't try to absorb from former farmer {farmer_record.launcher_id}.")
             return None
 
-        launcher_coin_record: Optional[CoinRecord] = await self.rpc_client.get_coin_record_by_name(
-            farmer_record.launcher_id
-        )
+        launcher_coin_record: Optional[CoinRecord] = await self.get_coin_record_by_name(
+            farmer_record.launcher_id)
         assert launcher_coin_record is not None
 
         all_spends: List[CoinSpend] = []
@@ -364,106 +432,70 @@ class Node:
     async def create_absorb_transaction_mock(
         self,
         farmer_record: FarmerRecord,
-        peak_height: uint32,
         reward_coin_records: List[CoinRecord],
         genesis_challenge: bytes32,
     ) -> Optional[SpendBundle]:
         # Call but do nothing to simulate blockchain query to be the same as in create_absorb_transaction().
-        await self.rpc_client.get_coin_record_by_name(farmer_record.launcher_id)
+        await self.get_coin_record_by_name(farmer_record.launcher_id)
         spend_bundle = SpendBundle.from_json_dict(self.test_coin["spend_bundle"])
         self.test_coin = None
         return spend_bundle
 
-    async def get_singleton_state(
-        self,
-        launcher_id: bytes32,
-        farmer_record: Optional[FarmerRecord],
-        peak_height: uint32,
-        confirmation_security_threshold: int,
-        genesis_challenge: bytes32,
-    ) -> Optional[Tuple[CoinSpend, PoolState, PoolState]]:
-        try:
-            if farmer_record is None:
-                launcher_coin: Optional[CoinRecord] = await self.rpc_client.get_coin_record_by_name(launcher_id)
-                if launcher_coin is None:
-                    log.warning(f"Can not find genesis coin {launcher_id}")
-                    return None
-                if not launcher_coin.spent:
-                    log.warning(f"Genesis coin {launcher_id} not spent")
-                    return None
+    def is_synced(self):
+        return self.rpc_pool.is_synced()
 
-                last_spend: Optional[CoinSpend] = await self.get_coin_spend(launcher_coin)
-                delay_time, delay_puzzle_hash = get_delayed_puz_info_from_launcher_spend(last_spend)
-                saved_state = solution_to_extra_data(last_spend)
-                assert last_spend is not None and saved_state is not None
-            else:
-                last_spend = farmer_record.singleton_tip
-                saved_state = farmer_record.singleton_tip_state
-                delay_time = farmer_record.delay_time
-                delay_puzzle_hash = farmer_record.delay_puzzle_hash
+    async def get_peak_height(self):
+        async with self.rpc_pool as rpc:
+            return rpc.blockchain_state["peak"].height
 
-            saved_spend = last_spend
-            last_not_none_state: PoolState = saved_state
-            assert last_spend is not None
 
-            last_coin_record: Optional[CoinRecord] = await self.rpc_client.get_coin_record_by_name(last_spend.coin.name())
-            assert last_coin_record is not None
+class NodeRpcClient(RpcClient):
 
-            while True:
-                # Get next coin solution
-                next_coin: Optional[Coin] = get_most_recent_singleton_coin_from_coin_spend(last_spend)
-                if next_coin is None:
-                    # This means the singleton is invalid.
-                    return None
-                next_coin_record: Optional[CoinRecord] = await self.rpc_client.get_coin_record_by_name(next_coin.name())
-                assert next_coin_record is not None
+    process_name = 'node'
 
-                if not next_coin_record.spent:
-                    if not validate_puzzle_hash(
-                        launcher_id,
-                        delay_puzzle_hash,
-                        delay_time,
-                        last_not_none_state,
-                        next_coin_record.coin.puzzle_hash,
-                        genesis_challenge,
-                    ):
-                        log.warning(f"Invalid singleton puzzle_hash for {launcher_id}")
-                        return None
-                    break
+    def __init__(self, blockchain_config: Dict, rpc_port: int, ip_address: str):
+        super(NodeRpcClient, self).__init__()
+        self.blockchain_config = blockchain_config
+        self.client: Optional[FullNodeRpcClient] = None
+        self.ip_address = ip_address
+        self.rpc_port = rpc_port
+        self.self_ip_address = socket.gethostbyname(socket.gethostname())
+        # Keeps track of the latest state of our node
+        self.blockchain_state = {"peak": None}
 
-                last_spend: Optional[CoinSpend] = await self.get_coin_spend(next_coin_record)
-                assert last_spend is not None
+    async def start(self):
+        ip_address = "localhost" if self.ip_address == self.self_ip_address else self.ip_address
+        self.client = await FullNodeRpcClient.create(
+            ip_address, uint16(self.rpc_port), DEFAULT_ROOT_PATH, self.blockchain_config)
+        self.update_blockchain_state_loop_task = create_task(self.update_blockchain_state_loop())
 
-                pool_state: Optional[PoolState] = solution_to_extra_data(last_spend)
+    async def stop(self):
+        if self.update_blockchain_state_loop_task is not None:
+            self.update_blockchain_state_loop_task.cancel()
+        self.client.close()
+        await self.client.await_closed()
 
-                if pool_state is not None:
-                    last_not_none_state = pool_state
-                if peak_height - confirmation_security_threshold >= next_coin_record.spent_block_index:
-                    # There is a state transition, and it is sufficiently buried
-                    saved_spend = last_spend
-                    saved_state = last_not_none_state
+    async def update_blockchain_state_loop(self):
+        """Periodically contacts the full node to get the latest state of the blockchain."""
+        while True:
+            try:
+                self.blockchain_state = await self.client.get_blockchain_state()
+                self.connection_ok = True
+                await asyncio.sleep(30)
+            except asyncio.CancelledError:
+                self.connection_ok = False
+                self.blockchain_state = {"peak": None}
+                logging.info("Cancelled update_blockchain_state_loop, closing")
+                return
+            except Exception as e:
+                self.connection_ok = False
+                self.blockchain_state = {"peak": None}
+                error_stack = traceback.format_exc()
+                logging.error(f"Unexpected error in update_blockchain_state_loop: {error_stack}")
+                await asyncio.sleep(30)
 
-            return saved_spend, saved_state, last_not_none_state
-        except Exception as e:
-            log.error(f"Error getting singleton: {e}")
-            return None
-
-    async def get_coin_spend(self, coin_record: CoinRecord) -> Optional[CoinSpend]:
-        if not coin_record.spent:
-            return None
-        return await self.rpc_client.get_puzzle_and_solution(coin_record.coin.name(), coin_record.spent_block_index)
-
-    async def push_tx(self, spend_bundle: SpendBundle) -> Dict:
-        return await self.rpc_client.push_tx(spend_bundle)
-
-    async def push_tx_mock(self, spend_bundle: SpendBundle) -> Dict:
-        # Run and ignore DOUBLE_SPEND error to simulate blockchain calls.
-        try:
-            await self.rpc_client.push_tx(spend_bundle)
-        except ValueError as e:
-            if "DOUBLE_SPEND" not in str(e):
-                raise e
-        return {"status": "SUCCESS"}
+    def is_synced(self):
+        return self.blockchain_state.get("peak") and self.blockchain_state["sync"]["synced"]
 
 
 def get_farmed_height(reward_coin_record: CoinRecord, genesis_challenge: bytes32) -> Optional[uint32]:

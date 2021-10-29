@@ -372,3 +372,23 @@ def maybe_to_number(value: str):
     except ValueError:
         pass
     return value
+
+
+def create_task(task_func):
+    task = asyncio.create_task(task_func)
+    task.add_done_callback(_log_task_exception)
+    return task
+
+
+def _log_task_exception(task: asyncio.Task) -> None:
+    """Handle child task exceptions.
+
+    Child tasks raise silent exception if we don't have a done_callback attached.
+    """
+    try:
+        task.result()
+    except asyncio.CancelledError:
+        pass  # Task cancellation should not be logged as an error.
+    except Exception:  # pylint: disable=broad-except
+        error_stack = traceback.format_exc()
+        logging.exception('Exception raised by task = %r', task)

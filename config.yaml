@@ -36,3 +36,5 @@ wallet_rpc_port: 9256
 log_level: DEBUG
 test_level: 1
 statistic_level: 1
+
+region: us1

@@ -11,6 +11,7 @@ import traceback
 from asyncio import Task
 from math import floor
 from typing import Dict, Optional, Set, List, Tuple, Callable
+import socket
 
 from blspy import AugSchemeMPL, G1Element
 from chia.consensus.block_rewards import calculate_pool_reward
@@ -20,7 +21,7 @@ from chia.protocols.pool_protocol import (
     PostPartialRequest,
     POOL_PROTOCOL_VERSION,
 )
-from chia.rpc.wallet_rpc_client import WalletRpcClient
+from chia.rpc import wallet_rpc_client
 from chia.types.blockchain_format.coin import Coin
 from chia.types.coin_record import CoinRecord
 from chia.types.coin_spend import CoinSpend
@@ -38,11 +39,11 @@ from chia.util.chia_logging import initialize_logging
 from chia.wallet.transaction_record import TransactionRecord
 from chia.pools.pool_puzzles import get_most_recent_singleton_coin_from_coin_spend
 
-from .singleton import create_absorb_transaction, get_singleton_state, get_coin_spend, get_farmed_height
 from .store.abstract import AbstractPoolStore
 from .store.mysql_store import MySqlPoolStore
 from .record import FarmerRecord, PendingPartialRecord
-from .util import error_dict, RequestMetadata
+from .util import error_dict, RequestMetadata, create_task
+from .rpc_pool import RpcClient, RpcPool
 
 
 class Wallet:
@@ -51,39 +52,65 @@ class Wallet:
         self,
         blockchain_config: Dict,
         pool_config: Dict,
+        store: Optional[AbstractPoolStore],
     ):
         self.blockchain_config = blockchain_config
-        self.rpc_client: Optional[WalletRpcClient] = None
-        self.rpc_port = pool_config["wallet_rpc_port"]
+        rpc_kwargs = {
+            "blockchain_config": self.blockchain_config,
+            "wallet_fingerprint": pool_config["wallet_fingerprint"],
+            "rpc_port": pool_config["wallet_rpc_port"]}
+        self.rpc_pool = RpcPool(WalletRpcClient, pool_config["region"], store, **rpc_kwargs)
+        self.wallet_id = pool_config["wallet_id"]
 
+    async def start(self):
+        await self.rpc_pool.start()
+
+    async def stop(self):
+        await self.rpc_pool.stop()
+
+    def is_synced(self):
+        return self.rpc_pool.is_synced()
+
+    async def send_transaction_multi(self, payment_targets, fee: None) -> TransactionRecord:
+        async with self.rpc_pool as rpc:
+            return await rpc.client.send_transaction_multi(self.wallet_id, payment_targets, fee=fee)
+
+    async def get_transaction(self, transaction_name):
+        async with self.rpc_pool as rpc:
+            return await rpc.client.get_transaction(self.wallet_id, transaction_name)
+
+
+
+class WalletRpcClient(RpcClient):
+
+    process_name = 'wallet'
+
+    def __init__(self, blockchain_config: Dict, rpc_port: int, ip_address: str, wallet_fingerprint):
+        super(WalletRpcClient, self).__init__()
+        self.blockchain_config = blockchain_config
+        self.client: Optional[FullNodeRpcClient] = None
+        self.ip_address = ip_address
         # This is the wallet fingerprint and ID for the wallet spending the funds from `self.default_target_puzzle_hash`
-        self.fingerprint = pool_config["wallet_fingerprint"]
-        self.id = pool_config["wallet_id"]
-
+        self.wallet_fingerprint = wallet_fingerprint
+        self.rpc_port = rpc_port
+        self.logged_in = False
         self.get_wallet_peak_task: Optional[asyncio.Task] = None
         # Whether or not the wallet is synced (required to make payments)
         self.synced = False
 
+
     async def start(self):
-        self.rpc_client = await WalletRpcClient.create(
-            self.blockchain_config["self_hostname"], uint16(self.rpc_port), DEFAULT_ROOT_PATH, self.blockchain_config
-        )
-
-        res = await self.rpc_client.log_in_and_skip(fingerprint=self.fingerprint)
-        if not res["success"]:
-            error_msg = f"Error logging in: {res['error']}. Make sure your config fingerprint is correct."
-            raise ValueError(error_msg)
-        logging.info(f"Logging in: {res}")
-        res = await self.rpc_client.get_wallet_balance(self.id)
-        logging.info(f"Obtaining balance: {res}")
-
-        self.get_wallet_peak_task = asyncio.create_task(self.get_peak_loop())
+        self_ip_address = socket.gethostbyname(socket.gethostname())
+        ip_address = "localhost" if self.ip_address == self_ip_address else self.ip_address
+        self.client = await wallet_rpc_client.WalletRpcClient.create(
+            ip_address, uint16(self.rpc_port), DEFAULT_ROOT_PATH, self.blockchain_config)
+        self.get_wallet_peak_task = create_task(self.get_peak_loop())
 
     async def stop(self):
         if self.get_wallet_peak_task is not None:
             self.get_wallet_peak_task.cancel()
-        self.rpc_client.close()
-        await self.rpc_client.await_closed()
+        self.client.close()
+        await self.client.await_closed()
 
     async def get_peak_loop(self):
         """
@@ -92,16 +119,10 @@ class Wallet:
         stored_status = None
         while True:
             try:
-                self.synced = await self.rpc_client.get_synced()
-                if self.synced:
-                    if not stored_status:
-                        await self.store.update_process_status("wallet", "synced")
-                        stored_status = self.synced
-                else:
-                    await self.store.update_process_status("wallet", "not synced")
-                height_info = await self.rpc_client.get_height_info()
-                pprint.pprint(height_info)
-
+                if not self.logged_in:
+                    await self.log_in_and_skip()
+                if self.logged_in:
+                    self.synced = await self.client.get_synced()
                 await asyncio.sleep(30)
             except asyncio.CancelledError:
                 logging.info("Cancelled get_peak_loop, closing")
@@ -112,4 +133,13 @@ class Wallet:
                 await asyncio.sleep(30)
 
     async def log_in_and_skip(self):
-        await self.rpc_client.log_in_and_skip(fingerprint=self.fingerprint)
+        response = await self.client.log_in_and_skip(fingerprint=self.wallet_fingerprint)
+        if response["success"]:
+            self.logged_in = True
+        else:
+            self.logged_in = False
+            logging.error(f"Error logging in: {response['error']}. Make sure your config fingerprint is correct.")
+        logging.info(f"Logging in: {response}")
+
+    def is_synced(self):
+        return self.logged_in and self.synced

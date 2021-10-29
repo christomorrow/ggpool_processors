@@ -26,7 +26,6 @@ from chia.consensus.constants import ConsensusConstants
 from chia.util.ints import uint8, uint16, uint32, uint64
 from chia.util.byte_types import hexstr_to_bytes
 from chia.util.default_root import DEFAULT_ROOT_PATH
-from chia.rpc.full_node_rpc_client import FullNodeRpcClient
 from chia.full_node.signage_point import SignagePoint
 from chia.types.end_of_slot_bundle import EndOfSubSlotBundle
 from chia.types.blockchain_format.sized_bytes import bytes32
@@ -116,13 +115,13 @@ class RewardProcessor(pool.Pool):
         exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=60)
         while not await exit_watcher.is_set():
             try:
-                if not self.node.blockchain_state["sync"]["synced"]:
+                if not self.node.is_synced():
                     continue
                 coin_collected = 0
 
                 start_time = self.stat.start_time()
                 scan_phs: List[bytes32] = list(self.scan_p2_singleton_puzzle_hashes)
-                peak_height = self.node.blockchain_state["peak"].height
+                peak_height = await self.node.get_peak_height()
 
                 # Only get puzzle hashes with a minimum number of confirmations to avoid reorg issues.
                 coin_records: List[CoinRecord] = await self.node.get_coin_records_by_puzzle_hashes(
@@ -189,7 +188,7 @@ class RewardProcessor(pool.Pool):
                         # for pool to absorb.
                         singleton_coin_record: Optional[
                             CoinRecord
-                        ] = await self.node.rpc_client.get_coin_record_by_name(singleton_tip.name())
+                        ] = await self.node.get_coin_record_by_name(singleton_tip.name())
                         if singleton_coin_record is None:
                             continue
                         if singleton_coin_record.spent:
@@ -201,7 +200,6 @@ class RewardProcessor(pool.Pool):
 
                         spend_bundle = await self.node.create_absorb_transaction(
                             rec,
-                            self.node.blockchain_state["peak"].height,
                             ph_to_coins[rec.p2_singleton_puzzle_hash],
                             self.constants.GENESIS_CHALLENGE,
                         )
@@ -222,10 +220,10 @@ class RewardProcessor(pool.Pool):
 
                                     await self.store.update_collected_coin(coin_spend.coin, True)
 
-                                    logging.info(f"Collected coin: {coin_spend}")
+                                    logging.debug(f"Collected coin: {coin_spend}")
                                     coin_collected += 1
                                 else:
-                                    logging.info(f"Collected coin (not tracked): {coin_spend}")
+                                    logging.debug(f"Collected coin (not tracked): {coin_spend}")
                             await self.test.passed()
                             logging.info(f"Submitted transaction successfully: {spend_bundle.name().hex()}")
                         else:
@@ -236,7 +234,8 @@ class RewardProcessor(pool.Pool):
                 if coin_collected:
                     await self.stat.add("collect_pool_rewards_loop", start_time, count=coin_collected)
             except Exception as e:
-                await self.print_loop_error(e)
+                error_msg = self.print_loop_error(e)
+                await self.test.failed(error_msg)
 
     async def get_pay_to_singleton_phs_loop(self):
         """Periodically checks database for new farmer singleton puzzle hashes.
@@ -255,7 +254,8 @@ class RewardProcessor(pool.Pool):
                     await self.stat.add("get_pay_to_singleton_phs_loop", start_time,
                                         count=len(new_puzzle_hashes), level=Level.BASIC)
             except Exception as e:
-                await self.print_loop_error(e)
+                error_msg = self.print_loop_error(e)
+                await self.test.failed(error_msg)
 
 
 def main():

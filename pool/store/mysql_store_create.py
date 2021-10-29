@@ -45,6 +45,7 @@ async def create_table(loop, recreate_tables=False):
                 await cursor.execute("DROP TABLE IF EXISTS test_cases;")
                 await cursor.execute("DROP TABLE IF EXISTS pool_data;")
                 #await cursor.execute("DROP TABLE IF EXISTS statistics;")
+                await cursor.execute("DROP TABLE IF EXISTS vm_states;")
 
             # Holds farmer account information.iehn
             await cursor.execute(
@@ -201,7 +202,8 @@ async def create_table(loop, recreate_tables=False):
                     "setting VARCHAR(100),"
                     "status VARCHAR(100),"
                     "type VARCHAR(100),"  # Config type (process/src project name...etc)
-                    "last_update DATETIME DEFAULT CURRENT_TIMESTAMP"
+                    "last_update DATETIME DEFAULT CURRENT_TIMESTAMP,"
+                    "region VARCHAR(16)"
                     ")"
                 )
             )
@@ -214,6 +216,17 @@ async def create_table(loop, recreate_tables=False):
                     "name VARCHAR(100),"  # Node/wallet or module name (node/wallet/payment_processor).
                     "value VARCHAR(100),"
                     "type VARCHAR(100)"  # Config type (process/src project name...etc)
+                    ")"
+                )
+            )
+
+            await cursor.execute(
+                (
+                    "CREATE TABLE IF NOT EXISTS vm_states("
+                    "id bigint NOT NULL AUTO_INCREMENT PRIMARY KEY,"
+                    "timestamp DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,"
+                    "name VARCHAR(100),"  # Node/wallet or module name (node/wallet/payment_processor).
+                    "value JSON,"
                     ")"
                 )
             )

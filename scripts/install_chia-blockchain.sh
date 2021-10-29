@@ -18,7 +18,7 @@ if [ -d "$BLOCKCHAIN_PATH" ]; then
     export CHIA_ROOT=${CHIA_ROOT}
     chia configure -t true
     chia stop -d all
-    rm -rf "$BLOCKCHAIN_PATH"
+    sudo rm -rf "$BLOCKCHAIN_PATH"
     set -e
     popd
 fi

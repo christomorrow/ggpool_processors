@@ -17,7 +17,6 @@ from chia.protocols.pool_protocol import (
     PostPartialRequest,
     POOL_PROTOCOL_VERSION,
 )
-from chia.rpc.wallet_rpc_client import WalletRpcClient
 from chia.types.blockchain_format.coin import Coin
 from chia.types.coin_record import CoinRecord
 from chia.types.coin_spend import CoinSpend
@@ -55,7 +54,7 @@ class PaymentProcessor(pool.Pool):
     async def start(self):
         await super().start()
         self.node = Node(self.blockchain_config, self.pool_config, self.constants, self.store)
-        self.wallet = Wallet(self.blockchain_config, self.pool_config)
+        self.wallet = Wallet(self.blockchain_config, self.pool_config, self.store)
         self.test = LiveTest("PaymentProcessor", self.store, self.pool_config)
         self.stat = LiveStat("PaymentProcessor", self.store, self.pool_config)
         await self.test.start()
@@ -99,7 +98,7 @@ class PaymentProcessor(pool.Pool):
         while not await exit_watcher.is_set():
             try:
                 # We wait for sync so there's no bottleneck making payments.
-                if not self.node.blockchain_state["sync"]["synced"]:
+                if not self.node.is_synced():
                     warming_msg = "Node not synced, waiting..."
                     await self.test.failed(warming_msg)
                     logging.warning(warming_msg)
@@ -108,8 +107,6 @@ class PaymentProcessor(pool.Pool):
                 if self.pending_payments.qsize() != 0:
                     logging.warning(f"Pending payments ({self.pending_payments.qsize()}), waiting.")
                     continue
-
-                logging.info("Starting to create payment")
 
                 # TODO: Add function to follow-up with pending payment.  Retry if necessary.
                 start_time = self.stat.start_time()
@@ -130,6 +127,7 @@ class PaymentProcessor(pool.Pool):
                     farmer_xch_records: List[FarmerXchRecord
                     ] = await self.store.get_farmer_xch_and_payout_instructions(self.payout_threshold)
                     if farmer_xch_records:
+                        logging.info("Starting to create payment.")
                         batch_size = self.max_additions_per_transaction
                         for i in range(0, len(farmer_xch_records), batch_size):
                             # It's ok to clear them out now, we will track payment in |payouts| table.
@@ -148,12 +146,12 @@ class PaymentProcessor(pool.Pool):
                         await self.stat.add("create_payment_loop", start_time, count=len(farmer_xch_records))
                         await self.stat.add("pending_payments", self.pending_payments.qsize())
             except Exception as e:
-                await self.print_loop_error(e)
+                error_msg = self.print_loop_error(e)
+                await self.test.failed(error_msg)
 
     async def wait_for_wallet_sync(self):
         while not self.exit_event.is_set():
-            await self.wallet.log_in_and_skip()
-            if self.node.blockchain_state["sync"]["synced"] and self.wallet.synced:
+            if self.wallet.is_synced():
                 return
             logging.info("Waiting for wallet to be synced...")
             await asyncio.sleep(30)
@@ -166,7 +164,7 @@ class PaymentProcessor(pool.Pool):
         exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=10)
         while not await exit_watcher.is_set():
             try:
-                peak_height = self.node.blockchain_state["peak"].height
+                peak_height = self.node.get_peak_height()
                 await self.wait_for_wallet_sync()
 
                 payment_targets = await self.pending_payments.get()
@@ -176,12 +174,13 @@ class PaymentProcessor(pool.Pool):
 
                 try:
                     start_time = self.stat.start_time()
-                    transaction: TransactionRecord = await self.wallet.rpc_client.send_transaction_multi(
-                        self.wallet.id, payment_targets, fee=self.blockchain_fee
+                    transaction: TransactionRecord = await self.wallet.send_transaction_multi(
+                        payment_targets, fee=self.blockchain_fee
                     )
                     await self.stat.add("submit_payment_loop.send_transaction_multi", start_time)
                 except ValueError as e:
-                    await self.print_loop_error(e)
+                    error_msg = self.print_loop_error(e)
+                    await self.test.failed(error_msg)
                     await self.pending_payments.put(payment_targets)
                     continue
 
@@ -192,8 +191,8 @@ class PaymentProcessor(pool.Pool):
                     or not (peak_height - transaction.confirmed_at_height) > self.confirmation_security_threshold
                 ):
                     start_time = self.stat.start_time()
-                    transaction = await self.wallet.rpc_client.get_transaction(self.wallet.id, transaction.name)
-                    peak_height = self.node.blockchain_state["peak"].height
+                    transaction = await self.wallet.get_transaction(transaction.name)
+                    peak_height = self.node.get_peak_height()
                     logging.info(f"Waiting for transaction to obtain {self.confirmation_security_threshold} confirmations")
                     if not transaction.confirmed:
                         logging.info(f"Not confirmed. In mempool? {transaction.is_in_mempool()}")
@@ -208,7 +207,8 @@ class PaymentProcessor(pool.Pool):
             except Exception as e:
                 # TODO(pool): retry transaction if failed.
                 await self.store.update_payment_status(payment_targets, False)
-                await self.print_loop_error(e)
+                error_msg = self.print_loop_error(e)
+                await self.test.failed(error_msg)
 
 
 def main():

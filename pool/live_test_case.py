@@ -76,7 +76,7 @@ class LiveTest:
     async def _add_result(self, test_name, result, message, level):
         if level < self.pool_configs["test_level"]:
             return
-        assert test_name in self.known_tests[self.case_name]
+        assert test_name in self.known_tests[self.case_name], f"Unknown test name {self.case_name}.{test_name}"
         await self.test_results.put(
             TestResultRecord(self.group_id, self.case_name, test_name, result, message))
 
