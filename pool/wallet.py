@@ -79,6 +79,9 @@ class Wallet:
         async with self.rpc_pool as rpc:
             return await rpc.client.get_transaction(self.wallet_id, transaction_name)
 
+    async def get_wallet_balance(self):
+        async with self.rpc_pool as rpc:
+            return await rpc.client.get_wallet_balance(self.wallet_id)
 
 
 class WalletRpcClient(RpcClient):

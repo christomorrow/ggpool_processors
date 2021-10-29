@@ -9,33 +9,16 @@ from asyncio import Task
 from math import floor
 from typing import Dict, Optional, Set, List, Tuple, Callable
 
-from blspy import AugSchemeMPL, G1Element
-from chia.consensus.block_rewards import calculate_pool_reward
-from chia.pools.pool_wallet_info import PoolState, PoolSingletonState
-from chia.protocols.pool_protocol import (
-    PoolErrorCode,
-    PostPartialRequest,
-    POOL_PROTOCOL_VERSION,
-)
 from chia.types.blockchain_format.coin import Coin
 from chia.types.coin_record import CoinRecord
 from chia.types.coin_spend import CoinSpend
 from chia.util.bech32m import decode_puzzle_hash
 from chia.consensus.constants import ConsensusConstants
 from chia.util.ints import uint8, uint16, uint32, uint64
-from chia.util.byte_types import hexstr_to_bytes
-from chia.rpc.full_node_rpc_client import FullNodeRpcClient
-from chia.full_node.signage_point import SignagePoint
-from chia.types.end_of_slot_bundle import EndOfSubSlotBundle
 from chia.types.blockchain_format.sized_bytes import bytes32
-from chia.util.chia_logging import initialize_logging
 from chia.wallet.transaction_record import TransactionRecord
-from chia.pools.pool_puzzles import get_most_recent_singleton_coin_from_coin_spend
 
-from .store.abstract import AbstractPoolStore
-from .store.mysql_store import MySqlPoolStore
-from .record import FarmerRecord, PendingPartialRecord, FarmerPointRecord
-from .util import error_dict, RequestMetadata, ExitWatcher
+from .util import ExitWatcher
 from .node import Node
 from .wallet import Wallet
 from . import pool
@@ -55,10 +38,6 @@ class PaymentProcessor(pool.Pool):
         await super().start()
         self.node = Node(self.blockchain_config, self.pool_config, self.constants, self.store)
         self.wallet = Wallet(self.blockchain_config, self.pool_config, self.store)
-        self.test = LiveTest("PaymentProcessor", self.store, self.pool_config)
-        self.stat = LiveStat("PaymentProcessor", self.store, self.pool_config)
-        await self.test.start()
-        await self.stat.start()
         await self.node.start()
         await self.wallet.start()
 
@@ -84,8 +63,6 @@ class PaymentProcessor(pool.Pool):
     async def stop(self):
         await self.node.stop()
         await self.wallet.stop()
-        await self.test.stop()
-        await self.stat.stop()
         await super().stop()
         logging.info('Payment Processor stopped.')
 

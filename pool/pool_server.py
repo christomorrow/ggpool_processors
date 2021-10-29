@@ -76,16 +76,7 @@ class PoolServer(Pool):
 
     async def start(self):
       await super().start()
-      self.node = Node(
-          blockchain_config=self.blockchain_config,
-          pool_config=self.pool_config,
-          constants=self.constants,
-          store=self.store,
-          args=self.args)
-      self.test = LiveTest("PoolServer", self.store, self.pool_config)
-      self.stat = LiveStat("PoolServer", self.store, self.pool_config)
-      await self.test.start()
-      await self.stat.start()
+      self.node = Node(self.blockchain_config, self.pool_config, self.constants, self.store, self.args)
       await self.node.start()
       if self.args.mode == 'sim':
           self.setup_mock()
@@ -106,7 +97,7 @@ class PoolServer(Pool):
       self.pool_url = self.pool_config["pool_url"]
       self.min_difficulty = uint64(self.pool_config["min_difficulty"])  # 10 difficulty is about 1 proof a day per plot
       self.number_of_partials_target: int = self.pool_config["number_of_partials_target"]
-      self.time_target: int = self.pool_config["time_target"]
+      self.time_target: int = self.pool_config["difficulty_time_target"]
 
       self.info_default_res = self.pool_config["pool_info"]["default_res"]
       self.info_name = self.pool_config["pool_info"]["name"]
@@ -127,13 +118,6 @@ class PoolServer(Pool):
       #logger = logging.getLogger()
       #logger.setLevel(logging.ERROR)
       logging.info("Pool Server started with mode=%s", self.args.mode)
-
-    async def stop(self):
-        await self.node.stop()
-        await self.test.stop()
-        await self.stat.stop()
-        await super().stop()
-        logging.info("Pool Server stopped.")
 
     def setup_mock(self):
         # TODO: move to rpc_pool?
@@ -172,7 +156,7 @@ class PoolServer(Pool):
         Web load balancer ping this endpoint for health check.
         """
         if not self.node.is_synced():
-            return web.Response(status=500, text="{}")
+            return web.Response(status=500)
         return web.Response(text="Chia GGPool")
 
     @Limit(max_calls=500)
@@ -793,8 +777,8 @@ async def start_pool_server():
     while not exit_signal.is_set():
         await asyncio.sleep(3)
 
-    await web_runner.cleanup()
     await pool_server.stop()
+    await web_runner.cleanup()
     loki_logger.flush_logs()
 
 

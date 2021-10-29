@@ -6,8 +6,10 @@ import asyncio
 import warnings
 from collections import OrderedDict
 import socket
-
+import json
 import aiomysql
+import logging
+
 from blspy import G1Element
 from chia.pools.pool_wallet_info import PoolState
 from chia.types.coin_spend import CoinSpend
@@ -540,3 +542,26 @@ class MySqlPoolStore(AbstractPoolStore):
                 (process_name, region, self.vm_name))
             rows = await cursor.fetchall()
             return set(r[0] for r in rows if r[0])
+
+    async def update_pool_data(self, name: str, value: str=None, json_value: Dict=None, type: str=None):
+        """Update abitrary data in pool_data table."""
+        json_value = json.dumps(json_value) if json_value else '{}'
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                "INSERT INTO TABLE pool_data (name, value, json_value, type) VALUES(%s, %s, %s, %s) "
+                "ON DUPLICATE KEY UPDATE value=%s, json_value=%s, type=%s",
+                (name, value, json_value, type))
+
+    async def delete_stale_data(self) -> List[str]:
+        """Update abitrary data in pool_data table."""
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                "DELETE FROM partials WHERE from_unixtime(timestamp_epoc) < now() - interval 3 DAY")
+            await connection.commit()
+            if cursor.rowcount:
+                logging.info("Cleared %s obsolete partial rows.", cursor.rowcount)
+            await cursor.execute(
+                "DELETE FROM statistics WHERE from_unixtime(timestamp_epoc) < now() - interval 14 DAY")
+            await connection.commit()
+            if cursor.rowcount:
+                logging.info("Cleared %s obsolete statistics rows.", cursor.rowcount)

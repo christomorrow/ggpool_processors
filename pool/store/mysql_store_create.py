@@ -208,29 +208,30 @@ async def create_table(loop, recreate_tables=False):
                 )
             )
 
+            # Store pool specific run time data (wallet...etc).
             await cursor.execute(
                 (
                     "CREATE TABLE IF NOT EXISTS pool_data("
-                    "id bigint NOT NULL AUTO_INCREMENT PRIMARY KEY,"
                     "timestamp DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,"
-                    "name VARCHAR(100),"  # Node/wallet or module name (node/wallet/payment_processor).
+                    "name VARCHAR(100) NOT NULL PRIMARY KEY,"  # Node/wallet or module name (node/wallet/payment_processor).
                     "value VARCHAR(100),"
+                    "json_value JSON,"
                     "type VARCHAR(100)"  # Config type (process/src project name...etc)
                     ")"
                 )
             )
 
+            # Stores virtual machine status.
             await cursor.execute(
                 (
-                    "CREATE TABLE IF NOT EXISTS vm_states("
-                    "id bigint NOT NULL AUTO_INCREMENT PRIMARY KEY,"
+                    "CREATE TABLE IF NOT EXISTS vm_data("
                     "timestamp DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,"
-                    "name VARCHAR(100),"  # Node/wallet or module name (node/wallet/payment_processor).
-                    "value JSON,"
+                    "name VARCHAR(100) NOT NULL PRIMARY KEY,"
+                    "json_value JSON,"
+                    "type VARCHAR(100)"  # Config type (process/src project name...etc)
                     ")"
                 )
             )
-
             await connection.commit()
 
             await show_table(loop, 'farmers')
@@ -245,7 +246,7 @@ async def create_table(loop, recreate_tables=False):
             await cursor.execute("DROP TABLE IF EXISTS test_coins;")
             async with connection.cursor() as cursor:
                 await cursor.execute(
-                    ("CREATE TABLE IF NOT EXISTS test_farmers LIKE farmers"))
+                    "CREATE TABLE IF NOT EXISTS test_farmers LIKE farmers;")
             await cursor.execute(
                 (
                     "CREATE TABLE IF NOT EXISTS test_coins("

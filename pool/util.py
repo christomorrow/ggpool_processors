@@ -312,9 +312,9 @@ class ExitSignal:
 
 class ExitWatcher:
 
-    def __init__(self, exit_event: asyncio.Event, loop_interval_secs: int):
+    def __init__(self, exit_event: asyncio.Event, loop_interval_secs: int, first_run=True):
         self.exit_event = exit_event
-        self.stop_watch = StopWatch(loop_interval_secs, first_run=True)
+        self.stop_watch = StopWatch(loop_interval_secs, first_run=first_run)
 
     async def is_set(self, exit_check_secs=3):
         """Returns False if exit event is set, True otherwise."""

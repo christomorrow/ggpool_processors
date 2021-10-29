@@ -64,11 +64,7 @@ class RewardProcessor(pool.Pool):
 
     async def start(self):
         await super().start()
-        self.test = LiveTest("RewardProcessor", self.store, self.pool_config)
-        self.stat = LiveStat("RewardProcessor", self.store, self.pool_config)
         self.node = Node(self.blockchain_config, self.pool_config, self.constants, self.store, self.args)
-        await self.test.start()
-        await self.stat.start()
         await self.node.start()
         if self.args.mode == 'sim':
             self.setup_mock()

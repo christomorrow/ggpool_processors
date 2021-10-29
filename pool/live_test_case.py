@@ -54,6 +54,12 @@ class LiveTest:
             "confirm_partials_loop",
             "check_and_confirm_partial",
             "distribute_block_reward_loop"
+        ),
+        "PoolService": (
+            "start",
+            "wallet_report_loop",
+            "clean_database_loop",
+            "computer_farmer_luck_loop"
         )
     }
 

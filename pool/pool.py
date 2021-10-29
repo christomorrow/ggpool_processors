@@ -26,6 +26,7 @@ from chia.util.config import load_config
 from chia.consensus.default_constants import DEFAULT_CONSTANTS
 from .util import deep_update, ExitSignal, StopWatch, ExitWatcher
 from . import loki_logger
+from .live_test_case import LiveTest, LiveStat, Level
 
 command_args = None
 parser = argparse.ArgumentParser(description='Run pool processor.')
@@ -42,6 +43,9 @@ class Pool:
         self.hostname = socket.gethostname()
         self.exit_event = asyncio.Event()
         self.tasks = []
+        self.node = None
+        self.wallet = None
+
         # Load local static config.
         with open(os.getcwd() + "/config.yaml") as f:
             self.pool_config: Dict = yaml.safe_load(f)
@@ -69,15 +73,27 @@ class Pool:
         await self.store.connect(init_vm_name=True)
         await self.load_pool_configs(is_first_load=True)
         self.pool_url = self.pool_config["pool_url"]
+        self.test = LiveTest(self.__class__.__name__, self.store, self.pool_config)
+        self.stat = LiveStat(self.__class__.__name__, self.store, self.pool_config)
+        await self.test.start()
+        await self.stat.start()
         self.tasks.append(asyncio.create_task(self.get_pool_configs_loop()))
         await self.store.update_process_status(self.process_name, "running")
 
     async def stop(self):
+        # Stop tasks in an orderly manner.
         self.exit_event.set()
+        await self.test.stop()
+        await self.stat.stop()
         await asyncio.gather(*self.tasks)
+        if self.wallet:
+            await self.wallet.stop()
+        if self.node:
+            await self.node.stop()
         # Stop database last.
         await self.store.update_process_status(self.process_name, "stopped")
         await self.store.close()
+        logging.info(self.__class__.__name__ + ' stopped.')
 
     async def load_pool_configs(self, is_first_load: bool):
         """Loads config from database if there are any recent modification."""
