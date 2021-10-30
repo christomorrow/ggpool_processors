@@ -32,7 +32,6 @@ git clone "$GITHUB_PROJECT" --config core.sshCommand="ssh -i ~/.ssh/github" --br
 
 shopt -s dotglob nullglob  # Also move hidden files.
 if [ -d "$PROJECT_DIR" ]; then
-    echo "DIRECTORY EXISTS"
     # Delete all files/folders except "env" and newly checked out src folder.
     #find "$PROJECT_DIR" -maxdepth 1 -not -path "$PROJECT_DIR/venv" -not -path "$PROJECT_DIR" -print0 | xargs -0 sudo rm -rf
     sudo rm -rf "$PROJECT_DIR"/*
