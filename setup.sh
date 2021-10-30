@@ -26,6 +26,7 @@ function init {
     echo "Updating app."
     apt-get update
     apt-get upgrade
+    #apt-get install build-essential libssl-dev libffi-dev python-dev
     echo "Adding pool.sh to path."
     chmod +x pool.sh
     echo "PATH=\$PATH:$LOCAL_SRC_DIR/pool.sh" >> ~/.bashrc
