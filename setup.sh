@@ -1,0 +1,52 @@
+#!/bin/bash
+#  Script to start pool processes.
+#
+#  Example:
+#  pool.sh payment start
+#  pool.sh node start
+
+LOCAL_SRC_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null 2>&1 && pwd )"
+
+# Exit when any command fails.
+set -e
+
+cd $LOCAL_SRC_DIR
+
+all_args=("$@")
+command=$1
+command_args=("${all_args[@]:1}")
+echo -e "Executing command: ${command} ${command_args[@]}"
+
+blockchain_net=$2
+if [ "$blockchain_net" != "mainnet" ] && [ "$blockchain_net" != "testnet7" ]; then
+    echo "Must enter 'mainnet' or 'testnet7'."  && exit 1
+fi
+
+function init {
+    echo "Updating app."
+    apt-get update
+    apt-get upgrade
+    echo "Adding pool.sh to path."
+    chmod +x pool.sh
+    echo "PATH=\$PATH:$LOCAL_SRC_DIR/pool.sh" >> ~/.bashrc
+    echo "export BLOCKCHAIN_NET=$blockchain_net" >> ~/.bashrc
+    source ~/.bashrc
+}
+
+function blockchain {
+    local release=${command_args[1]}
+    if [ -z "$release" ]; then
+        echo "Expect a release for blockchain."  && exit 1
+    fi
+    chmod +x ./scripts/install_chia-blockchain.sh
+    ./scripts/install_chia-blockchain.sh "$release"
+}
+
+function ggpool {
+    local release=${command_args[1]}
+    chmod +x ./scripts/install_ggpool_processors.sh
+    ./scripts/install_ggpool_processors.sh "$release"
+}
+
+
+$command

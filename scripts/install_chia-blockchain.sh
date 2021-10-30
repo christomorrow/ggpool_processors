@@ -2,7 +2,6 @@
 #  Script to checkout and install chia-blockchain.
 #  This will be installed in home directory.
 
-CHIA_ROOT="$HOME/.chia/testnet7"
 BLOCKCHAIN_PATH="$HOME/chia-blockchain"
 GITHUB_PROJECT="https://github.com/Chia-Network/chia-blockchain.git"
 
@@ -10,6 +9,18 @@ GITHUB_PROJECT="https://github.com/Chia-Network/chia-blockchain.git"
 set -e
 
 release=$1
+net_version=$2
+
+if [ -z "$release" ]; then
+    echo "Requires a chia-blockchain release version."
+fi
+if [ "${MACHINE_TYPE}" == "prod" ]; then
+    export CHIA_ROOT=/home/ubuntu/.chia/mainnet
+else
+    export CHIA_ROOT=/home/ubuntu/.chia/testnet7
+fi
+
+CHIA_ROOT="$HOME/.chia/$net_type"
 
 if [ -d "$BLOCKCHAIN_PATH" ]; then
     pushd "$BLOCKCHAIN_PATH"

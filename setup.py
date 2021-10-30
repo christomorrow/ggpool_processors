@@ -13,13 +13,13 @@ def read(fname):
 
 setup(
     name="ggpool",
-    version="1.2",
+    version="0",
     author="Chris Phan",
     author_email="cphan408@gmail.com",
     description=("Chia Pool based on Chia Pool Reference"),
     license="Apache",
     packages=setuptools.find_packages(),
-    install_requires=["wheel", "chia-blockchain", "Flask"],
+    install_requires=["wheel", "chia-blockchain"],
     long_description=read("README.md"),
     classifiers=[
         "Development Status :: 3 - Alpha",

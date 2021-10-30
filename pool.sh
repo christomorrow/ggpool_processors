@@ -6,7 +6,6 @@
 #  pool.sh node start
 
 LOCAL_SRC_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null 2>&1 && pwd )"
-export CHIA_ROOT=/home/ubuntu/.chia/testnet7
 CHIA_BLOCKCHAIN_PATH=/home/ubuntu/chia-blockchain
 WALLET_ID=3844841818
 
@@ -37,7 +36,7 @@ usage() {
   echo "reward                       Run pool_server.py"
   echo "    [start|stop|restart]     Program args."
   echo "test                         Run pool_server.py"
-  echo "    [pool.store.mysql_store_stress_test MysqlStoreStressTest.test_insert_testdata]     Python test path"
+  echo "    [pool.store.mysql_store_stress_test MysqlStoreStressTest.test_insert_testdata] Python test path"
   echo "db                           MySQL commands."
   echo "    [create_table|create_db|simple_connect]    Program args."
   echo "    [clear_tables]           Whether to clear all table data."
@@ -46,6 +45,11 @@ usage() {
 all_args=("$@")
 command=$1
 command_args=("${all_args[@]:1}")
+
+if [[ -z "${BLOCKCHAIN_NET}" ]]; then
+  echo "Expect environment variable BLOCKCHAIN_NET set to either 'mainnet' or 'testnet7'." && exit 1
+fi
+
 echo -e "Executing command: ${command} ${command_args[@]}"
 
 function run_program {
