@@ -117,7 +117,7 @@ class Node:
                 eos_cache = self.recent_eos_cache.get(sp_hash)
                 if eos_cache and (time.time() - eos_cache[1]) < self.sp_or_eos_cache_expire_time_secs:
                     return eos_cache[0]
-                async with self.rpc_pool as rpc:
+                with self.rpc_pool as rpc:
                     response = await rpc.client.get_recent_signage_point_or_eos(None, sp_hash)
                 if response:
                     self.recent_eos_cache.put(sp_hash, (response, time.time()))
@@ -126,7 +126,7 @@ class Node:
                 sp_cache = self.recent_signage_point_cache.get(sp_hash)
                 if sp_cache and (time.time() - sp_cache[1]) < self.sp_or_eos_cache_expire_time_secs:
                     return sp_cache[0]
-                async with self.rpc_pool as rpc:
+                with self.rpc_pool as rpc:
                     response = await rpc.client.get_recent_signage_point_or_eos(sp_hash, None)
                 if response:
                     self.recent_signage_point_cache.put(sp_hash, (response, time.time()))
@@ -138,7 +138,7 @@ class Node:
     async def get_recent_signage_point_or_eos_mock(self, sp_hash, end_of_sub_slot):
         """Returns a valid mock signage point info dict."""
         # Run anyway to simulate blockchain query even though this returns None.
-        async with self.rpc_pool as rpc:
+        with self.rpc_pool as rpc:
             await rpc.client.get_recent_signage_point_or_eos(None, sp_hash)
 
         # From actual node get_recent_signage_point_or_eos response (VDFInfo(challenge=<bytes32: ee2d0bd43515f9414e8650ddeb8670e8beb37aa992d3048f5bed226b190c0ae2>)
@@ -152,7 +152,7 @@ class Node:
         }
 
     async def get_coin_records_by_puzzle_hashes(self, scan_phs, include_spent_coins, start_height):
-        async with self.rpc_pool as rpc:
+        with self.rpc_pool as rpc:
             return await rpc.client.get_coin_records_by_puzzle_hashes(
                 scan_phs, include_spent_coins, start_height)
 
@@ -167,7 +167,7 @@ class Node:
 
     async def get_coin_records_by_puzzle_hashes_mock(self, scan_phs, include_spent_coins, start_height):
         # Run anyway to simulate blockchain query even though this returns None.
-        async with self.rpc_pool as rpc:
+        with self.rpc_pool as rpc:
             await rpc.client.get_coin_records_by_puzzle_hashes(scan_phs, include_spent_coins, start_height)
             confirmed_block_index = rpc.blockchain_state["peak"].height - self.confirmation_security_threshold
             spent_block_index = rpc.blockchain_state["peak"].height
@@ -344,18 +344,18 @@ class Node:
     async def get_coin_spend(self, coin_record: CoinRecord) -> Optional[CoinSpend]:
         if not coin_record.spent:
             return None
-        async with self.rpc_pool as rpc:
+        with self.rpc_pool as rpc:
             return await rpc.client.get_puzzle_and_solution(
                 coin_record.coin.name(), coin_record.spent_block_index)
 
     async def push_tx(self, spend_bundle: SpendBundle) -> Dict:
-        async with self.rpc_pool as rpc:
+        with self.rpc_pool as rpc:
             return await rpc.client.push_tx(spend_bundle)
 
     async def push_tx_mock(self, spend_bundle: SpendBundle) -> Dict:
         # Run and ignore DOUBLE_SPEND error to simulate blockchain calls.
         try:
-            async with self.rpc_pool as rpc:
+            with self.rpc_pool as rpc:
                 await rpc.client.push_tx(spend_bundle)
         except ValueError as e:
             if "DOUBLE_SPEND" not in str(e):
@@ -373,7 +373,7 @@ class Node:
                 self.test_challenges[sp_hash] = row["cc_vdf_challenge"]
 
     async def get_coin_record_by_name(self, launcher_id) -> Optional[CoinRecord]:
-        async with self.rpc_pool as rpc:
+        with self.rpc_pool as rpc:
             return await rpc.client.get_coin_record_by_name(launcher_id)
 
     async def create_absorb_transaction(
@@ -445,7 +445,7 @@ class Node:
         return self.rpc_pool.is_synced()
 
     async def get_peak_height(self):
-        async with self.rpc_pool as rpc:
+        with self.rpc_pool as rpc:
             return rpc.blockchain_state["peak"].height
 
 

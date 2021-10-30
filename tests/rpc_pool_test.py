@@ -67,7 +67,7 @@ class RpcPoolTest(IsolatedAsyncioTestCase):
             await asyncio.sleep(1)
 
         connected_node_ips = []
-        async with self.node as rpc:
+        with self.node as rpc:
             connected_node_ips.append(rpc.client.ip_address)
             blockchain_state = await rpc.client.get_blockchain_state()
             pprint.pprint(blockchain_state)
@@ -75,9 +75,9 @@ class RpcPoolTest(IsolatedAsyncioTestCase):
                 hexstr_to_bytes(test_launcher_id))
             assert singleton_state_tuple is not None
 
-        async with self.node as rpc:
+        with self.node as rpc:
             connected_node_ips.append(rpc.client.ip_address)
-        async with self.node as rpc:
+        with self.node as rpc:
             connected_node_ips.append(rpc.client.ip_address)
         print("Connected node ip addresses:", connected_node_ips)
 

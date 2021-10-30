@@ -2,6 +2,8 @@ from abc import ABC, abstractmethod
 import asyncio
 from typing import Optional, Set, List, Tuple, Type
 import logging
+import traceback
+
 from .util import create_task, ExitWatcher
 
 
@@ -29,24 +31,25 @@ class RpcPool:
         self.client_index = 0
         self.exit_event = asyncio.Event()
         self.lock = asyncio.Lock()
+        self.process_name = self.client_cls.process_name
 
     async def start(self):
         self.add_client_loop_task = create_task(self.add_client_loop())
 
     async def stop(self):
         self.exit_event.set()
-        await asyncio.wait([c.stop() for c in self.clients])
+        if self.clients:
+            await asyncio.wait([c.stop() for c in self.clients])
         await self.add_client_loop_task
 
     async def add_client_loop(self):
         """Periodically check if new client is available and remove dead client."""
         exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=60)
         while not await exit_watcher.is_set():
-            available_ips = await self.store.get_rpc_client_ips(
-                self.client_cls.process_name, self.region)
-            if not available_ips:
-                continue
-            async with self.lock:
+            try:
+                available_ips = await self.store.get_rpc_client_ips(self.process_name, self.region)
+                if not available_ips:
+                    continue
                 existing_ips = set(c.ip_address for c in self.clients)
                 if available_ips == existing_ips:
                     continue
@@ -55,20 +58,21 @@ class RpcPool:
                 obsolete_clients = [c for c in self.clients if c.ip_address not in available_ips]
                 self.clients = [c for c in self.clients if c.ip_address in available_ips]
 
-            # Add new clients.
-            new_clients = []
-            for ip_address in new_ips:
-                self.client_kwargs["ip_address"] = ip_address
-                client_obj = self.client_cls(**self.client_kwargs)
-                new_clients.append(client_obj)
+                # Add new clients.
+                new_clients = []
+                for ip_address in new_ips:
+                    self.client_kwargs["ip_address"] = ip_address
+                    client_obj = self.client_cls(**self.client_kwargs)
+                    new_clients.append(client_obj)
 
-            if obsolete_clients:
-                await asyncio.wait([c.stop() for c in obsolete_clients])
-            if new_clients:
-                await asyncio.wait([c.start() for c in new_clients])
-                async with self.lock:
+                if obsolete_clients:
+                    await asyncio.wait([c.stop() for c in obsolete_clients])
+                if new_clients:
+                    await asyncio.wait([c.start() for c in new_clients])
                     self.clients.extend(new_clients)
-                logging.info("Connected to %s node server." % len(self.clients))
+                    logging.info("Connected to %s node server." % len(self.clients))
+            except Exception as e:
+                logging.error(f"Unexpected error: {e} %s" % traceback.format_exc())
 
     def is_synced(self):
         return any(c for c in self.clients if c.is_synced())
@@ -84,7 +88,7 @@ class RpcPool:
                 return client
         return None
 
-    async def __aenter__(self):
+    def __enter__(self):
         """Returns next available client and remove dead clients.
 
         Caller should wait for is_synced() first.
@@ -95,16 +99,16 @@ class RpcPool:
         current_index = self.client_index
         while True:
             try:
-                async with self.lock:
-                    client = self._get_next_client()
+                client = self._get_next_client()
                 if not client:
-                    raise ValueError("No client available.")
+                    raise ValueError("No %s client available." % self.process_name)
                 return client
-            except Exception as e:
+            except Exception as e: # TODO: Handle specific exception.
                 # Mark failed client, so sub-sequent calls will skip this client.
                 # Client loop will update |connection_ok| upon re-connection.
                 if client:
                     client.connection_ok = False
+                raise e
 
-    async def __aexit__(self, exc_type, exc, tb):
+    def __exit__(self, exc_type, exc, tb):
         pass

@@ -82,14 +82,19 @@ class Pool:
 
     async def stop(self):
         # Stop tasks in an orderly manner.
+        logging.info("Stoppping process.")
         self.exit_event.set()
         await self.test.stop()
         await self.stat.stop()
-        await asyncio.gather(*self.tasks)
+        if self.tasks:
+            await asyncio.gather(*self.tasks)
+            logging.info("Stopped tasks.")
         if self.wallet:
             await self.wallet.stop()
+            logging.info("Stopped wallet.")
         if self.node:
             await self.node.stop()
+            logging.info("Stopped node.")
         # Stop database last.
         await self.store.update_process_status(self.process_name, "stopped")
         await self.store.close()

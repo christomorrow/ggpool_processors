@@ -60,12 +60,6 @@ class PaymentProcessor(pool.Pool):
         await self.test.passed()
         logging.info('Payment Processor started.')
 
-    async def stop(self):
-        await self.node.stop()
-        await self.wallet.stop()
-        await super().stop()
-        logging.info('Payment Processor stopped.')
-
     async def create_payment_loop(self):
         """Selects farmers that reach `payout_threshold` and make payments.
 
@@ -131,7 +125,7 @@ class PaymentProcessor(pool.Pool):
             if self.wallet.is_synced():
                 return
             logging.info("Waiting for wallet to be synced...")
-            await asyncio.sleep(30)
+            await asyncio.sleep(3)
 
     async def submit_payment_loop(self):
         """Pull payments from queue and submit payment in bulk to blockchain."""
@@ -141,12 +135,10 @@ class PaymentProcessor(pool.Pool):
         exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=10)
         while not await exit_watcher.is_set():
             try:
-                peak_height = self.node.get_peak_height()
+                if not self.pending_payments.qsize():
+                    continue
                 await self.wait_for_wallet_sync()
-
-                payment_targets = await self.pending_payments.get()
-                assert len(payment_targets) > 0
-
+                payment_targets = await self.pending_payments.get_nowait()
                 logging.info(f"Submitting a payment: {payment_targets}")
 
                 try:
@@ -183,7 +175,8 @@ class PaymentProcessor(pool.Pool):
 
             except Exception as e:
                 # TODO(pool): retry transaction if failed.
-                await self.store.update_payment_status(payment_targets, False)
+                if payment_targets:
+                    await self.store.update_payment_status(payment_targets, False)
                 error_msg = self.print_loop_error(e)
                 await self.test.failed(error_msg)
 

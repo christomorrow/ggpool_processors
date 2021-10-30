@@ -779,7 +779,6 @@ async def start_pool_server():
 
     await pool_server.stop()
     await web_runner.cleanup()
-    loki_logger.flush_logs()
 
 
 def main():

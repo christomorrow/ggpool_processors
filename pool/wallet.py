@@ -72,15 +72,15 @@ class Wallet:
         return self.rpc_pool.is_synced()
 
     async def send_transaction_multi(self, payment_targets, fee: None) -> TransactionRecord:
-        async with self.rpc_pool as rpc:
+        with self.rpc_pool as rpc:
             return await rpc.client.send_transaction_multi(self.wallet_id, payment_targets, fee=fee)
 
     async def get_transaction(self, transaction_name):
-        async with self.rpc_pool as rpc:
+        with self.rpc_pool as rpc:
             return await rpc.client.get_transaction(self.wallet_id, transaction_name)
 
     async def get_wallet_balance(self):
-        async with self.rpc_pool as rpc:
+        with self.rpc_pool as rpc:
             return await rpc.client.get_wallet_balance(self.wallet_id)
 
 

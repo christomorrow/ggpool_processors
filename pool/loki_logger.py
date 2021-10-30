@@ -25,12 +25,14 @@ def enable_logging(config: Dict, job: str):
     logging.info("Loki logging enabled.")
 
 
-def flush_logs():
+def stop_logger():
     """Flush any pending logs in queue.
 
     Specifically called at the end of program to avoid threading exception.
     """
     logger = logging.getLogger()
     for handler in logger.handlers:
-        handler.flush()
+        if type(handler) is logging_loki.LokiQueueHandler:
+            handler.flush()
+            handler.listener.stop()
     logger.handlers = []

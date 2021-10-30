@@ -23,7 +23,7 @@ from chia.pools.pool_puzzles import get_most_recent_singleton_coin_from_coin_spe
 
 from . import util, node  # For mocking.
 from .record import FarmerRecord, PendingPartialRecord
-from .util import error_dict, RequestMetadata, ExitSignal, ExitWatcher
+from .util import error_dict, RequestMetadata, ExitWatcher
 from .live_test_case import LiveTest, LiveStat, Level
 from .node import Node
 from . import pool
@@ -76,11 +76,6 @@ class PartialProcessor(pool.Pool):
 
         await self.test.passed()
         logging.info('Partial Processor started.')
-
-    async def stop(self):
-        await self.node.stop()
-        await super().stop()
-        logging.info('Partial Processor stopped.')
 
     def setup_mock(self):
         mock.patch.object(node.Node, 'get_recent_signage_point_or_eos',

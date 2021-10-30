@@ -165,7 +165,7 @@ class Launcher:
         await self.store.update_process_status("node", "started", self.ip_address)
 
         rpc_client = await FullNodeRpcClient.create(
-            self.ip_address,
+            "localhost",
             uint16(self.pool_config["node_rpc_port"]),
             DEFAULT_ROOT_PATH, self.blockchain_config)
 
@@ -191,6 +191,7 @@ class Launcher:
                 error_stack = traceback.format_exc()
                 logging.error(f"Unexpected error in monitor_system_resource_loop: {error_stack}")
 
+        # TODO: This may hang if node/wallet fail to connect.
         rpc_client.close()
         await rpc_client.await_closed()
 
@@ -206,7 +207,7 @@ class Launcher:
         await self.store.update_process_status("wallet", "started", self.ip_address)
 
         rpc_client = await WalletRpcClient.create(
-            self.ip_address, uint16(self.pool_config["wallet_rpc_port"]),
+            "localhost", uint16(self.pool_config["wallet_rpc_port"]),
             DEFAULT_ROOT_PATH, self.blockchain_config)
 
         logged_in = False
@@ -231,10 +232,11 @@ class Launcher:
                             stored_status = synced
                     else:
                         await self.store.update_process_status("wallet", "not synced")
-
             except Exception as e:
                 error_stack = traceback.format_exc()
                 logging.error(f"Unexpected error in monitor_system_resource_loop: {error_stack}")
+        rpc_client.close()
+        await rpc_client.await_closed()
 
     async def stop_wallet(self):
         result = await self.chia_command("chia stop wallet-only")

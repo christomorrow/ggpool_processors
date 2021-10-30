@@ -89,13 +89,6 @@ class RewardProcessor(pool.Pool):
         await self.test.passed()
         logging.info('Reward Processor started.')
 
-    async def stop(self):
-        await self.node.stop()
-        await self.test.stop()
-        await self.stat.stop()
-        await super().stop()
-        logging.info('Reward Processor stopped.')
-
     def setup_mock(self):
         mock.patch.object(node.Node, 'get_coin_records_by_puzzle_hashes',
                           new=self.node.get_coin_records_by_puzzle_hashes_mock).start()

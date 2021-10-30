@@ -22,6 +22,7 @@ from chia.protocols.pool_protocol import (
     ErrorResponse,
     validate_authentication_token,
 )
+from . import loki_logger
 from chia.util.ints import uint8, uint64, uint32, uint16
 from chia.types.blockchain_format.sized_bytes import bytes32
 
@@ -308,6 +309,7 @@ class ExitSignal:
 
     def _exit_gracefully(self, *args):
         self._exit_set = True
+        loki_logger.stop_logger()
 
 
 class ExitWatcher:
