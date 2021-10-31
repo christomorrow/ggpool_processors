@@ -37,7 +37,12 @@ class PaymentProcessor(pool.Pool):
     async def start(self):
         await super().start()
         self.node = Node(self.blockchain_config, self.pool_config, self.constants, self.store)
-        self.wallet = Wallet(self.blockchain_config, self.pool_config, self.store)
+        self.wallet = Wallet(
+            self.blockchain_config,
+            self.pool_config,
+            self.store,
+            self.pool_config["wallet_fingerprint"],
+            self.pool_config["wallet_id"])
         await self.node.start()
         await self.wallet.start()
 

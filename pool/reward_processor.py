@@ -75,15 +75,6 @@ class RewardProcessor(pool.Pool):
         # After this many confirmations, a transaction is considered final and irreversible
         self.confirmation_security_threshold = self.pool_config["confirmation_security_threshold"]
 
-        # This is where the block rewards will get paid out to. The pool needs to support this
-        # address forever, since the farmers will encode it into their singleton on the blockchain.
-        # WARNING: the default pool code completely spends this wallet and distributes it to users,
-        # do don't put any additional funds in here that you do not want to distribute. Even if the
-        # funds are in a different address than this one, they WILL be spent by this code! So only
-        # put funds that you want to distribute to pool members here.
-        self.default_target_puzzle_hash: bytes32 = bytes32(decode_puzzle_hash(
-            self.pool_config["default_target_address"]))
-
         self.add_task(self.get_pay_to_singleton_phs_loop)
         self.add_task(self.collect_pool_rewards_loop)
         await self.test.passed()

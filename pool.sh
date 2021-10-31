@@ -7,7 +7,8 @@
 
 LOCAL_SRC_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null 2>&1 && pwd )"
 CHIA_BLOCKCHAIN_PATH=~/chia-blockchain
-WALLET_ID=3844841818
+WALLET_ID_STAGING=3844841818
+WALLET_ID_PROD=4231099202
 NODE_DB_HOST="ubuntu@172.26.9.181" # pool_service vm.
 
 # Exit when any command fails.
@@ -146,6 +147,11 @@ function launcher {
 }
 
 function node {
+    if [ "$CHIA_ROOT" == *"testnet"* ]; then
+        local wallet_id="$WALLET_ID_STAGING"
+    else
+        local wallet_id="$WALLET_ID_PROD"
+    fi
     local arg="${command_args[0]}"
     cd "${CHIA_BLOCKCHAIN_PATH}"
     . ./activate
@@ -159,7 +165,7 @@ function node {
         chia stop -d all
     elif [ "$arg" == "status" ]; then
         chia show -s
-        chia wallet show -f ${WALLET_ID}
+        chia wallet show -f ${wallet_id}
     fi
     deactivate
 }

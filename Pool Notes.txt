@@ -1,14 +1,3 @@
-David Login
-https://861541929696.signin.aws.amazon.com/console
-
-
-LINODE
-mysql root: 7Cl,_ig9Fk)~PPT7d!N%eRVeaDkB|456
-mysql user: dbuser/7Cl,_ig9Fk)~PPT7d!N%eRVeaDkB|<]O
-external db user: '7Cl,_ig9Fk)~PPT7d!N%eRVeaDkB|123'
-limited user:  ubuntu/playplay!2A
-
-
 2x processors    $40
 3x server        $180
 1x database      $120
@@ -26,45 +15,6 @@ Total            $360
 backups          ???
 -----------------
 Total            $360
-
-
-
-BACKEND TODO
-- Live testing
-  - automate test rate limit
-  - optimize live test, use test level
-- Administration
-  - Time of sending payment
-  - Manual payment sending
-- Rejects mojo from random people to the pool NFT
-- Add pool pot
-  - Calculate user contribution to pool
-  - User set contribution level
-- Handle staled farmer
-
-FRONT-END
-* Front Page
-- Calculate pool total netspace
-- Show pool pot
-- Add leaderboard
-
-* User Page
-- User capacity graph
-- User proof sent
-
-DONE
-- Add rate limiting to requests *DONE
-- TLS security *DONE
-- add endpoint verbose data output *DONE?
-  - automate testing all endpoints *DONE
-  - automate test mysql *DONE
-
-
-making sure you don't violate the US law by sending rewards to countries which US forbids
-implementing some kind of a "user area" where they can see things private to their account
-actually showing them something (like their current estimated capacity)
-or even just being able to tell how much effective capacity does your pool have in total
-
 
 FARMER STARTUP
 
@@ -119,13 +69,9 @@ chia_plot.exe -r 8 -t G:\temp\ -d D:\plots\ -f a03e87cacc7780de0744a1d6bedce1856
 chia_plot.exe -r 8 -t G:\temp\ -d D:\plots\ -f a03e87cacc7780de0744a1d6bedce185622661b02784b3bbecc20f22ccd6f7b8eb754cf5df25b10eca7ef3416d9e5483 -c txch1sstgmkhzg8d9dmam3k6fxdpcgztvy0ggecj5pjlqd5350p8k4musgl5g97
 
 
-
-
-
 pool contract: txch1sstgmkhzg8d9dmam3k6fxdpcgztvy0ggecj5pjlqd5350p8k4musgl5g97
 payee address: 20708ff7c8b109080e0de56621361f2a3766ee5d2247e57fbbc1778cf4dc7173
 
-pool: don't use https:  use http
 
 testnet-node.chia.net:58444
 
@@ -197,7 +143,14 @@ DATABASE BENCHMARKS
 
 30k records, 30k select per connection, 1 connections, 1.26s, 23,790 selects/second per connection
 
-SETUP WALLET
-chia keys delete -f 316987200
+ADD EXISTING WALLET TO MACHINE
+chia wallet show
 chia keys add
 <ENTER 24 WORDS>
+
+CREATE WALLET
+chia keys generate
+chia keys show --show-mnemonic-seed
+
+DELETE WALLET
+chia keys delete -f 316987200

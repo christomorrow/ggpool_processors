@@ -106,7 +106,10 @@ class PoolServer(Pool):
       self.pool_fee = str(self.pool_config["pool_fee"])
       # The time in minutes for an authentication token to be valid. See "Farmer authentication" in SPECIFICATION.md
       self.authentication_token_timeout: uint8 = self.pool_config["authentication_token_timeout"]
-      # Using 2164248527
+
+      # Using wallet 3844841818 for staging.
+      # This is where the block rewards will get paid out to. The pool needs to support this
+      # address forever, since the farmers will encode it into their singleton on the blockchain.
       self.default_target_puzzle_hash: bytes32 = bytes32(decode_puzzle_hash(self.pool_config["default_target_address"]))
 
       self.pending_point_partials = asyncio.Queue()

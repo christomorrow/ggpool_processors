@@ -53,14 +53,16 @@ class Wallet:
         blockchain_config: Dict,
         pool_config: Dict,
         store: Optional[AbstractPoolStore],
+        wallet_fingerprint,
+        wallet_id
     ):
         self.blockchain_config = blockchain_config
         rpc_kwargs = {
             "blockchain_config": self.blockchain_config,
-            "wallet_fingerprint": pool_config["wallet_fingerprint"],
+            "wallet_fingerprint": wallet_fingerprint,
             "rpc_port": pool_config["wallet_rpc_port"]}
         self.rpc_pool = RpcPool(WalletRpcClient, pool_config["region"], store, **rpc_kwargs)
-        self.wallet_id = pool_config["wallet_id"]
+        self.wallet_id = wallet_id
 
     async def start(self):
         await self.rpc_pool.start()
