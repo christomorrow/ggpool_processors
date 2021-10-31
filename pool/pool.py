@@ -55,8 +55,9 @@ class Pool:
         self.process_name = re.sub(r'(?<!^)(?=[A-Z])', '_', self.__class__.__name__)
 
     async def start(self):
-        await self.store.connect(init_vm_name=True, mode=self.args.mode)
+        await self.store.connect(mode=self.args.mode)
         await self.load_pool_configs(is_first_load=True)
+        self.store.set_vm_name(self.pool_config["vm_name"])
         self.setup_logging()  # We need vm_name from database.
         self.test = LiveTest(self.__class__.__name__, self.store, self.pool_config)
         self.stat = LiveStat(self.__class__.__name__, self.store, self.pool_config)

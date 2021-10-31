@@ -10,6 +10,7 @@ import json
 import aiomysql
 import logging
 import ssl
+import os
 
 from blspy import G1Element
 from chia.pools.pool_wallet_info import PoolState
@@ -24,6 +25,7 @@ from ..record import (
     FarmerRecord, PendingPartialRecord, CollectedCoinRecord, FarmerPointRecord,
     FarmerXchRecord, TestResultRecord, StatResultRecord, VmConfig)
 from ..util import RequestMetadata, maybe_to_number
+from . import key_gen
 
 # Ignore spams from aiomysql.
 warnings.filterwarnings('ignore', module=r"aiomysql")
@@ -49,15 +51,16 @@ class MySqlPoolStore(AbstractPoolStore):
         self.db_pool = None
         self.db_name = db_name
         self.hostname = socket.gethostname()
+        self.vm_name = None
 
-    async def connect(self, loop=None, init_vm_name=False, mode=None):
+    async def connect(self, loop=None, mode=None):
         if mode == "prod":
             host = PROD_HOST
             pass_wd = key_gen.decrypt_message(KEY_NAME, ENCRYPTED_KEY)
             ctx = ssl.SSLContext(ssl.PROTOCOL_TLSv1)
             ctx.check_hostname = False
             pem_path = os.path.join(os.path.expanduser("~"), ".ssh/rds-combined-ca-bundle.pem")
-            ctx.load_verify_locations(cafile="~/.ssh/ca.pem")
+            ctx.load_verify_locations(cafile=pem_path)
         else:
             host = STAGING_HOST
             pass_wd = STAGING_PASS
@@ -69,20 +72,9 @@ class MySqlPoolStore(AbstractPoolStore):
                                                   minsize=MIN_CONNECTION, maxsize=30,
                                                   autocommit=True,
                                                   pool_recycle=360)
-        self.vm_name = ""
-        if init_vm_name:
-            await self.set_vm_name()
 
-    async def set_vm_name(self):
-        async with self.pool() as (connection, cursor):
-            await cursor.execute(
-                "SELECT value FROM pool_configs WHERE hostname=%s AND name='vm_name'",
-                (self.hostname),
-            )
-            row = await cursor.fetchone()
-            if not row:
-                raise ValueError("vm_name not defined for %s" % self.hostname)
-            self.vm_name = row[0]
+    def set_vm_name(self, vm_name: str):
+        self.vm_name = vm_name
 
     async def execute_query(self, query: str, rows: Sequence[Tuple]):
         async with self.pool() as (connection, cursor):

@@ -57,16 +57,18 @@ class Launcher:
         self.blockchain_config = load_config(DEFAULT_ROOT_PATH, "config.yaml")
         if not self.args.mode:
             if os.environ.get("CHIA_ROOT", "").endswith("mainnet"):
-                self.args.mode == "prod"
+                self.args.mode = "prod"
             else:
-                self.args.mode == "test"
+                self.args.mode = "test"
         logging.info("Running in %s mode." % self.args.mode)
+        assert self.args.mode
 
     async def start(self):
         loop = asyncio.get_event_loop()
-        await self.store.connect(loop, init_vm_name=True)
+        await self.store.connect(loop, self.args.mode)
         configs, _ = await self.store.get_pool_configs(self.hostname)
         deep_update(self.pool_config, configs)
+        self.store.set_vm_name(self.pool_config["vm_name"])
         self.resource_stat = LiveStat("SystemResource", self.store, self.pool_config)
         self.process_stat = LiveStat("ProcessStatus", self.store, self.pool_config)
         await self.resource_stat.start()
@@ -102,7 +104,7 @@ class Launcher:
                 # Handle any src updates first.
                 has_src_update = False
                 for name, (setting, type, status) in configs.role_states.items():
-                    if type == "src" and await self.has_src_update(name, setting, status):
+                    if type == "src" and setting and await self.has_src_update(name, setting, status):
                         git_tool.mark_project_for_update(name, setting)
                         has_src_update = True
                 if has_src_update:
@@ -111,13 +113,12 @@ class Launcher:
                     return
 
                 for name, (setting, type, status) in configs.role_states.items():
-                    if setting == task_states.get(name) or type != "process":
-                        continue
-                    if setting == "stop":
-                        await self.stop_task(name)
-                    elif setting == "start":
-                        await self.start_task(name)
-                    task_states[name] = setting
+                    if type == "process" and setting != task_states.get(name):
+                        if setting == "stop":
+                            await self.stop_task(name)
+                        elif setting == "start":
+                            await self.start_task(name)
+                        task_states[name] = setting
 
             except Exception as e:
                 error_stack = traceback.format_exc()

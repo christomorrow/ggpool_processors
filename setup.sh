@@ -1,5 +1,5 @@
 #!/bin/bash
-#  Script to start pool processes.
+#  Script to setup machine to run pool processors.
 #
 #  To run:
 #  ./setup.sh init mainnet
