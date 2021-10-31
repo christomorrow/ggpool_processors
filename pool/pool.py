@@ -39,7 +39,7 @@ class Pool:
     def __init__(self, blockchain_config: Dict, constants: ConsensusConstants):
         self.blockchain_config = blockchain_config
         self.constants = constants
-        self.store = MySqlPoolStore(db_name='chia', self.args.mode)
+        self.store = MySqlPoolStore(db_name='chia')
         self.hostname = socket.gethostname()
         self.exit_event = asyncio.Event()
         self.tasks = []
@@ -55,7 +55,7 @@ class Pool:
         self.process_name = re.sub(r'(?<!^)(?=[A-Z])', '_', self.__class__.__name__)
 
     async def start(self):
-        await self.store.connect(init_vm_name=True)
+        await self.store.connect(init_vm_name=True, mode=self.args.mode)
         await self.load_pool_configs(is_first_load=True)
         self.setup_logging()  # We need vm_name from database.
         self.test = LiveTest(self.__class__.__name__, self.store, self.pool_config)
@@ -87,11 +87,10 @@ class Pool:
 
     def setup_logging(self):
         loki_logger.enable_logging(
+            self.pool_config,
             self.store.vm_name,
             self.__class__.__name__,
-            self.args.mode,
-            self.pool_config["loki_user_login"],
-            self.pool_config["loki_user_pass"])
+            self.args.mode)
         self.update_log_level()
         initialize_logging("pool", self.pool_config["blockchain_logging"],
                            pathlib.Path(self.pool_config["blockchain_logging"]["log_path"]))

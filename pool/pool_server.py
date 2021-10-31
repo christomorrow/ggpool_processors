@@ -94,7 +94,6 @@ class PoolServer(Pool):
       self.default_difficulty: uint64 = uint64(self.pool_config["default_difficulty"])
       # TODO(pool): potentially tweak these numbers for security and performance
       # This is what the user enters into the input field. This exact value will be stored on the blockchain
-      self.pool_url = self.pool_config["pool_url"]
       self.min_difficulty = uint64(self.pool_config["min_difficulty"])  # 10 difficulty is about 1 proof a day per plot
       self.number_of_partials_target: int = self.pool_config["number_of_partials_target"]
       self.time_target: int = self.pool_config["difficulty_time_target"]

@@ -50,7 +50,7 @@ class PoolService(pool.Pool):
         exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=900)  # Every 15 minutes.
         while not await exit_watcher.is_set():
             try:
-                await self.wait_for_wallet_sync()
+                await self.wallet.wait_for_wallet_sync(self.exit_event)
                 response = await self.wallet.get_wallet_balance()
                 await self.store.update_pool_data('wallet_balance', json_data=response)
                 logging.info("Wallet balance:", response)
@@ -80,12 +80,6 @@ class PoolService(pool.Pool):
                 error_msg = self.print_loop_error(e)
                 await self.test.failed(error_msg)
 
-    async def wait_for_wallet_sync(self):
-        while not self.exit_event.is_set():
-            if self.wallet.is_synced():
-                return
-            logging.info("Waiting for wallet to be synced...")
-            await asyncio.sleep(3)
 
 
 def main():

@@ -5,19 +5,20 @@ import socket
 from typing import Dict
 
 
-def enable_logging(vm_name: str, job: str, mode: str, login, passw):
+def enable_logging(pool_config: str, vm_name: str, job: str, mode: str):
     # Enable coloring scheme for logs in Grafana.
     logging_loki.emitter.LokiEmitter.level_tag = "level"  # Enable coloring scheme in Grafana.
     # Queue logs in seperate thread so we don't wait for making Loki requests.
     handler = logging_loki.LokiQueueHandler(
         Queue(-1),
-        url=config["loki_api_url"],
+        url=pool_config["loki_api_url"],
         tags={
             "mode": mode,
             "vm": vm_name,
             "job": job
         },
-        auth=(login, passw),
+        auth=(pool_config["loki_user_login"],
+              pool_config["loki_user_pass"]),
         version="1",
     )
     logging.basicConfig()

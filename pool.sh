@@ -175,6 +175,7 @@ function clone_node {
 
 function kill {
     local bin_name="${command_args[0]}"
+    # Do twice.
     pgrep -af $bin_name | tail -1 | awk {'print $1'} | sudo xargs kill -SIGKILL
     pgrep -af $bin_name | tail -1 | awk {'print $1'} | sudo xargs kill -SIGKILL
 }

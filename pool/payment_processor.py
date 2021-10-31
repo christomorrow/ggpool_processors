@@ -120,16 +120,9 @@ class PaymentProcessor(pool.Pool):
                 error_msg = self.print_loop_error(e)
                 await self.test.failed(error_msg)
 
-    async def wait_for_wallet_sync(self):
-        while not self.exit_event.is_set():
-            if self.wallet.is_synced():
-                return
-            logging.info("Waiting for wallet to be synced...")
-            await asyncio.sleep(3)
-
     async def submit_payment_loop(self):
         """Pull payments from queue and submit payment in bulk to blockchain."""
-        await self.wait_for_wallet_sync()
+        await self.wallet.wait_for_wallet_sync(self.exit_event)
         logging.info("Wallet synced.")
         await self.test.passed()
         exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=10)

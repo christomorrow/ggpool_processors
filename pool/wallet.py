@@ -42,7 +42,7 @@ from chia.pools.pool_puzzles import get_most_recent_singleton_coin_from_coin_spe
 from .store.abstract import AbstractPoolStore
 from .store.mysql_store import MySqlPoolStore
 from .record import FarmerRecord, PendingPartialRecord
-from .util import error_dict, RequestMetadata, create_task
+from .util import error_dict, RequestMetadata, create_task, StopWatch
 from .rpc_pool import RpcClient, RpcPool
 
 
@@ -146,3 +146,12 @@ class WalletRpcClient(RpcClient):
 
     def is_synced(self):
         return self.logged_in and self.synced
+
+    async def wait_for_wallet_sync(self, exit_event):
+        log_watch = StopWatch(60, first_run=True)
+        while not exit_event.is_set():
+            if self.is_synced():
+                return
+            if log_watch.expired():
+                logging.info("Waiting for wallet to be synced...")
+            await asyncio.sleep(3)
