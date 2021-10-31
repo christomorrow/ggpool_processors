@@ -9,6 +9,7 @@ import socket
 import json
 import aiomysql
 import logging
+import ssl
 
 from blspy import G1Element
 from chia.pools.pool_wallet_info import PoolState
@@ -29,11 +30,12 @@ warnings.filterwarnings('ignore', module=r"aiomysql")
 
 USER = "dbmasteruser"
 DATABASE = "chia"
+
+# Production requires SSL and encrypted password from locally stored file ~/.keys/db_key
 PROD_HOST = "ls-831503ad0e7b4008f6d3eee7c778d6415e017808.ce5uedqhqlam.us-west-2.rds.amazonaws.com"
 ENCRYPTED_KEY = b'gAAAAABhfPOa1NieJip1etkBQ2OhP1tTTosfMeGEUldayW3BkTSJSM37ZB4kR_zG7dmvck7Bx-THp9AnHuNvMOKzanh3VlDxaNWwK_T-2RV5ybIXnsyhZlWCeDrrE6DS8hbZVhCmzwuI'
 KEY_NAME = 'db_key'
 
-# staging
 STAGING_HOST = "ls-a90751c0c73a541369f0f823d72e7a2f408419f0.ce5uedqhqlam.us-west-2.rds.amazonaws.com"
 STAGING_PASS = "Pi3UD~rMo]TR-&ELBi(d{,C%>yv0*E?*"
 MIN_CONNECTION = 6
@@ -52,6 +54,10 @@ class MySqlPoolStore(AbstractPoolStore):
         if mode == "prod":
             host = PROD_HOST
             pass_wd = key_gen.decrypt_message(KEY_NAME, ENCRYPTED_KEY)
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLSv1)
+            ctx.check_hostname = False
+            pem_path = os.path.join(os.path.expanduser("~"), ".ssh/rds-combined-ca-bundle.pem")
+            ctx.load_verify_locations(cafile="~/.ssh/ca.pem")
         else:
             host = STAGING_HOST
             pass_wd = STAGING_PASS

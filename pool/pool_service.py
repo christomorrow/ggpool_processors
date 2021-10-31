@@ -46,7 +46,7 @@ class PoolService(pool.Pool):
 
     async def wallet_report_loop(self):
         """Periodically report wallet account."""
-        await asyncio.sleep(10)  # Wait a little for wallet client to spin up.
+        await asyncio.sleep(15)  # Wait a little for wallet client to spin up.
         exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=900)  # Every 15 minutes.
         while not await exit_watcher.is_set():
             try:

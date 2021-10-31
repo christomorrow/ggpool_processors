@@ -63,7 +63,6 @@ class Pool:
         await self.test.start()
         await self.stat.start()
         self.tasks.append(asyncio.create_task(self.get_pool_configs_loop()))
-        await self.store.update_process_status(self.process_name, "running")
 
     async def stop(self):
         # Stop tasks in an orderly manner.
@@ -125,7 +124,7 @@ class Pool:
                 logging.error(f"Unexpected error in get_pool_configs_loop: {e}")
 
     def add_task(self, task: Callable):
-      self.tasks.append(asyncio.create_task(task()))
+        self.tasks.append(asyncio.create_task(task()))
 
     def print_loop_error(self, e):
         error_stack = traceback.format_exc()
@@ -133,6 +132,16 @@ class Pool:
         error_msg = f"Unexpected error in {loop_function_name}: {e} {error_stack}"
         logging.error(error_msg)
         return error_msg
+
+    async def update_task_state(self):
+        # All loop tasks should be running, if not, add report.
+        num_done = len(t for t in self.tasks if not t.done())
+        num_task = len(self.tasks)
+        if num_done < num_task:
+            status = f"{num_tasks - num_done}/{num_tasks}"
+        else:
+            status = "running"
+        await self.store.update_process_status(self.process_name, status)
 
 
 async def start_pool_processor(processor_cls: Type[Pool]):
@@ -144,8 +153,12 @@ async def start_pool_processor(processor_cls: Type[Pool]):
     pool_processor = processor_cls(blockchain_config, constants)
     await pool_processor.start()
 
+    update_progress_watch = StopWatch(45)  # Dashboard idle time limit is 60 seconds.
     exit_signal = ExitSignal()
     while not exit_signal.is_set():
-        await asyncio.sleep(3)
+        await asyncio.sleep(2)
+        if update_progress_watch.expired():
+            pool_processor.update_task_state()
+
 
     await pool_processor.stop()

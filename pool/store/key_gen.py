@@ -3,7 +3,8 @@
 import os
 from cryptography.fernet import Fernet
 
-KEY_PATH = os.path.expanduser("~/.keys/")
+# Throw it in .ssh to make setup easier.  Strict permission should be set on this path.
+KEY_PATH = os.path.expanduser("~/.ssh/")
 
 
 def generate_key(key_filename):

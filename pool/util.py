@@ -84,7 +84,7 @@ def check_authentication_token(launcher_id: bytes32, token: uint64, timeout: uin
 
 
 def get_ssl_context(config):
-    if config["server"]["server_use_ssl"] is False:
+    if config["server_use_ssl"] is False:
         return None
     ssl_context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
     ssl_context.load_cert_chain(config["server"]["server_ssl_crt"], config["server"]["server_ssl_key"])
