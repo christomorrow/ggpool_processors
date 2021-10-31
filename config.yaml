@@ -11,9 +11,9 @@ home_page: /var/www/us1.ggpool.org/html/static/
 server:
   server_host: 127.0.0.1
   server_port: 8080
-  server_use_ssl: false # We're using Lightsail load balancer which covers SSL Certs.
   server_ssl_crt: /etc/letsencrypt/live/ggpool.org/fullchain.pem
   server_ssl_key: /etc/letsencrypt/live/ggpool.org/privkey.pem
+server_use_ssl: false # We're using Lightsail load balancer which covers SSL Certs.
 
 # Only use for chia-blockchain logging.
 blockchain_logging:

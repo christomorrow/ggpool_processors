@@ -27,3 +27,4 @@ collect_pool_rewards_interval: 30
 scan_start_height: 1000
 payout_threshold: 0.01
 max_additions_per_transaction: 400
+server_use_ssl: true # Requires https for test mode.

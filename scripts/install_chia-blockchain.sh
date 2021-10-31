@@ -14,19 +14,15 @@ net_version=$2
 if [ -z "$release" ]; then
     echo "Requires a chia-blockchain release version."
 fi
-if [ "${MACHINE_TYPE}" == "prod" ]; then
-    export CHIA_ROOT=/home/ubuntu/.chia/mainnet
-else
-    export CHIA_ROOT=/home/ubuntu/.chia/testnet7
+if [[ -z "${CHIA_ROOT}" ]]; then
+  echo "Expect environment variable CHIA_ROOT to be set to either '~/.chia/mainnet' or '~/.chia/testnet7'." && exit 1
 fi
 
-CHIA_ROOT="$HOME/.chia/$net_type"
 
 if [ -d "$BLOCKCHAIN_PATH" ]; then
     pushd "$BLOCKCHAIN_PATH"
     set +e
     . ./activate
-    export CHIA_ROOT=${CHIA_ROOT}
     chia configure -t true
     chia stop -d all
     sudo rm -rf "$BLOCKCHAIN_PATH"
@@ -44,7 +40,6 @@ current_version=$(git --git-dir="$BLOCKCHAIN_PATH"/.git describe --tags)
 cd "$BLOCKCHAIN_PATH"
 sudo sh install.sh
 . ./activate
-export CHIA_ROOT=${CHIA_ROOT}
 chia init --fix-ssl-permissions
 chia configure -t true
 deactivate

@@ -39,7 +39,7 @@ class Pool:
     def __init__(self, blockchain_config: Dict, constants: ConsensusConstants):
         self.blockchain_config = blockchain_config
         self.constants = constants
-        self.store = MySqlPoolStore(db_name='chia')
+        self.store = MySqlPoolStore(db_name='chia', self.args.mode)
         self.hostname = socket.gethostname()
         self.exit_event = asyncio.Event()
         self.tasks = []
@@ -53,26 +53,11 @@ class Pool:
         self.pool_config_timestamp = 0
         self.args, _ = parser.parse_known_args()
         self.process_name = re.sub(r'(?<!^)(?=[A-Z])', '_', self.__class__.__name__)
-        self.setup_logging()
-
-    def setup_logging(self):
-        loki_logger.enable_logging(self.pool_config, self.__class__.__name__)
-        self.update_log_level()
-        initialize_logging("pool", self.pool_config["blockchain_logging"],
-                           pathlib.Path(self.pool_config["blockchain_logging"]["log_path"]))
-
-    def update_log_level(self):
-        """Update log level from config."""
-        level = logging.getLevelName(self.pool_config["log_level"].upper())
-        logger = logging.getLogger()
-        logger.setLevel(level)
-        for handler in logger.handlers:
-            handler.setLevel(level)
 
     async def start(self):
         await self.store.connect(init_vm_name=True)
         await self.load_pool_configs(is_first_load=True)
-        self.pool_url = self.pool_config["pool_url"]
+        self.setup_logging()  # We need vm_name from database.
         self.test = LiveTest(self.__class__.__name__, self.store, self.pool_config)
         self.stat = LiveStat(self.__class__.__name__, self.store, self.pool_config)
         await self.test.start()
@@ -99,6 +84,25 @@ class Pool:
         await self.store.update_process_status(self.process_name, "stopped")
         await self.store.close()
         logging.info(self.__class__.__name__ + ' stopped.')
+
+    def setup_logging(self):
+        loki_logger.enable_logging(
+            self.store.vm_name,
+            self.__class__.__name__,
+            self.args.mode,
+            self.pool_config["loki_user_login"],
+            self.pool_config["loki_user_pass"])
+        self.update_log_level()
+        initialize_logging("pool", self.pool_config["blockchain_logging"],
+                           pathlib.Path(self.pool_config["blockchain_logging"]["log_path"]))
+
+    def update_log_level(self):
+        """Update log level from config."""
+        level = logging.getLevelName(self.pool_config["log_level"].upper())
+        logger = logging.getLogger()
+        logger.setLevel(level)
+        for handler in logger.handlers:
+            handler.setLevel(level)
 
     async def load_pool_configs(self, is_first_load: bool):
         """Loads config from database if there are any recent modification."""

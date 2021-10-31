@@ -762,7 +762,7 @@ async def start_pool_server():
     web_runner = aiohttp.web.AppRunner(app, access_log=None)
     await web_runner.setup()
     ssl_context = None
-    if pool_server.pool_config["server"]["server_use_ssl"]:
+    if pool_server.pool_config["server_use_ssl"]:
         ssl_context = get_ssl_context(pool_server.pool_config)
     site = aiohttp.web.TCPSite(
         web_runner,

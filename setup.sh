@@ -1,9 +1,10 @@
 #!/bin/bash
 #  Script to start pool processes.
 #
-#  Example:
-#  pool.sh payment start
-#  pool.sh node start
+#  To run:
+#  ./setup.sh init mainnet
+#  ./setup.sh blockchain mainnet 1.2.10
+#  ./setup.sh ggpool mainnet
 
 LOCAL_SRC_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null 2>&1 && pwd )"
 
@@ -24,23 +25,26 @@ fi
 
 function init {
     echo "Updating app."
-    apt-get update
-    apt-get upgrade
+    sudo apt-get update
+    sudo apt-get upgrade
     #apt-get install build-essential libssl-dev libffi-dev python-dev
     echo "Adding pool.sh to path."
     chmod +x pool.sh
-    echo "PATH=\$PATH:$LOCAL_SRC_DIR/pool.sh" >> ~/.bashrc
-    echo "export BLOCKCHAIN_NET=$blockchain_net" >> ~/.bashrc
-    source ~/.bashrc
+    echo "PATH=\$PATH:$LOCAL_SRC_DIR/" >> ~/.profile
+    echo "export CHIA_ROOT=~/.chia/$blockchain_net" >> ~/.profile
+    source ~/.profile
 }
 
 function blockchain {
+    source ~/.profile
     local release=${command_args[1]}
     if [ -z "$release" ]; then
         echo "Expect a release for blockchain."  && exit 1
     fi
     chmod +x ./scripts/install_chia-blockchain.sh
     ./scripts/install_chia-blockchain.sh "$release"
+    pool.sh node start
+
 }
 
 function ggpool {

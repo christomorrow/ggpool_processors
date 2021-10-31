@@ -6,8 +6,9 @@
 #  pool.sh node start
 
 LOCAL_SRC_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null 2>&1 && pwd )"
-CHIA_BLOCKCHAIN_PATH=/home/ubuntu/chia-blockchain
+CHIA_BLOCKCHAIN_PATH=~/chia-blockchain
 WALLET_ID=3844841818
+NODE_DB_HOST="ubuntu@172.26.9.181" # pool_service vm.
 
 # Exit when any command fails.
 set -e
@@ -46,8 +47,8 @@ all_args=("$@")
 command=$1
 command_args=("${all_args[@]:1}")
 
-if [[ -z "${BLOCKCHAIN_NET}" ]]; then
-  echo "Expect environment variable BLOCKCHAIN_NET set to either 'mainnet' or 'testnet7'." && exit 1
+if [[ -z "${CHIA_ROOT}" ]]; then
+  echo "Expect environment variable CHIA_ROOT to be set to either '~/.chia/mainnet' or '~/.chia/testnet7'." && exit 1
 fi
 
 echo -e "Executing command: ${command} ${command_args[@]}"
@@ -148,8 +149,9 @@ function node {
     local arg="${command_args[0]}"
     cd "${CHIA_BLOCKCHAIN_PATH}"
     . ./activate
-    #export CHIA_ROOT=${CHIA_ROOT}
-    chia configure -t true
+    if [ "$CHIA_ROOT" == *"testnet"* ]; then
+        chia configure -t true
+    fi
     if [ "$arg" == "start" ]; then
         chia init --fix-ssl-permissions
         chia start wallet
@@ -160,6 +162,21 @@ function node {
         chia wallet show -f ${WALLET_ID}
     fi
     deactivate
+}
+
+# Delete local node db and copy a source node db.
+function clone_node {
+    # TODO: Also initialize node/wallet.
+    node stop
+    rm -rf ~/.chia
+    mkdir ~/.chia
+    sudo scp -r -i ~/.ssh/id_rsa "$NODE_DB_HOST":~/.chia ~/
+}
+
+function kill {
+    local bin_name="${command_args[0]}"
+    pgrep -af $bin_name | tail -1 | awk {'print $1'} | sudo xargs kill -SIGKILL
+    pgrep -af $bin_name | tail -1 | awk {'print $1'} | sudo xargs kill -SIGKILL
 }
 
 function all {

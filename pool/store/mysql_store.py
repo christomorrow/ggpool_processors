@@ -35,7 +35,7 @@ KEY_NAME = 'db_key'
 
 # staging
 STAGING_HOST = "ls-a90751c0c73a541369f0f823d72e7a2f408419f0.ce5uedqhqlam.us-west-2.rds.amazonaws.com"
-STAGING_PASS = "j3dDn(mV0#Z4V9(6tp.z(UT?m4dGM1<c"
+STAGING_PASS = "Pi3UD~rMo]TR-&ELBi(d{,C%>yv0*E?*"
 MIN_CONNECTION = 6
 OPTIMAL_UPDATE_SIZE = 250  # Optimal number of queries per connection 2GB ram.
 
@@ -48,13 +48,13 @@ class MySqlPoolStore(AbstractPoolStore):
         self.db_name = db_name
         self.hostname = socket.gethostname()
 
-    async def connect(self, loop=None, init_vm_name=False, mode='staging'):
-        if mode == "staging":
-            host = STAGING_HOST
-            pass_wd = STAGING_PASS
-        elif mode == "prod":
+    async def connect(self, loop=None, init_vm_name=False, mode=None):
+        if mode == "prod":
             host = PROD_HOST
             pass_wd = key_gen.decrypt_message(KEY_NAME, ENCRYPTED_KEY)
+        else:
+            host = STAGING_HOST
+            pass_wd = STAGING_PASS
         if not loop:
             loop = asyncio.get_event_loop()
         self.db_pool = await aiomysql.create_pool(host=host, port=3306,

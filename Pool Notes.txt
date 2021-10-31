@@ -196,3 +196,8 @@ DATABASE BENCHMARKS
 30k records, 5000 inserts per connection, 6 connections, 9.8s, 500 inserts/second per connection
 
 30k records, 30k select per connection, 1 connections, 1.26s, 23,790 selects/second per connection
+
+SETUP WALLET
+chia keys delete -f 316987200
+chia keys add
+<ENTER 24 WORDS>

@@ -33,7 +33,7 @@ from chia.rpc.wallet_rpc_client import WalletRpcClient
 command_args = None
 launcher_instance = None
 parser = argparse.ArgumentParser(description='Run pool launcher.')
-parser.add_argument('--mode', type=str, default="test", choices=["test", "sim", "prod"],
+parser.add_argument('--mode', type=str, default="", choices=["test", "sim", "prod"],
                     nargs='?', help='Mode to run.  Default None for test mode.')
 
 
@@ -55,6 +55,12 @@ class Launcher:
         self.ip_address = socket.gethostbyname(self.hostname)
         self.exit_event = asyncio.Event()
         self.blockchain_config = load_config(DEFAULT_ROOT_PATH, "config.yaml")
+        if not self.args.mode:
+            if os.environ.get("CHIA_ROOT", "").endswith("mainnet"):
+                self.args.mode == "prod"
+            else:
+                self.args.mode == "test"
+        logging.info("Running in %s mode." % self.args.mode)
 
     async def start(self):
         loop = asyncio.get_event_loop()
@@ -184,8 +190,6 @@ class Launcher:
                     tip_height = blockchain_state["sync"]["sync_tip_height"]
                     if tip_height > 0:
                         synced_percent = "%.1f%%" % ((progress_height / float(tip_height)) * 100)
-                        if progress_height < tip_height and last_progress_height == progress_height:
-                            synced_percent = str(synced_percent) + " stuck"
                         await self.store.update_process_status("node", synced_percent)
             except Exception as e:
                 error_stack = traceback.format_exc()
@@ -216,7 +220,11 @@ class Launcher:
             await asyncio.sleep(10)
             try:
                 if not logged_in:
-                    response = await rpc_client.log_in_and_skip(self.pool_config["wallet_fingerprint"])
+                    try:
+                        response = await rpc_client.log_in_and_skip(self.pool_config["wallet_fingerprint"])
+                    except aiohttp.client_exceptions.ClientConnectorError:
+                        logging.error("Failed to connect to wallet.")
+                        continue
                     if response["success"]:
                         logged_in = True
                     else:
