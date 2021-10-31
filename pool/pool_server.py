@@ -776,7 +776,8 @@ async def start_pool_server():
 
     exit_signal = ExitSignal()
     while not exit_signal.is_set():
-        await asyncio.sleep(3)
+        await asyncio.sleep(2)
+        await pool_server.update_task_state()
 
     await pool_server.stop()
     await web_runner.cleanup()

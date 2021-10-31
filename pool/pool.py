@@ -45,6 +45,7 @@ class Pool:
         self.tasks = []
         self.node = None
         self.wallet = None
+        self.update_progress_watch = StopWatch(45)  # Dashboard shows idle after 60 seconds limit.
 
         # Load local static config.
         with open(os.getcwd() + "/config.yaml") as f:
@@ -135,14 +136,15 @@ class Pool:
         return error_msg
 
     async def update_task_state(self):
-        # All loop tasks should be running, if not, add report.
-        num_done = len(t for t in self.tasks if not t.done())
-        num_task = len(self.tasks)
-        if num_done < num_task:
-            status = f"{num_tasks - num_done}/{num_tasks}"
-        else:
-            status = "running"
-        await self.store.update_process_status(self.process_name, status)
+        if self.update_progress_watch.expired():
+            # All loop tasks should be running, if not, add report.
+            num_done = len(t for t in self.tasks if not t.done())
+            num_task = len(self.tasks)
+            if num_done < num_task:
+                status = f"{num_tasks - num_done}/{num_tasks}"
+            else:
+                status = "running"
+            await self.store.update_process_status(self.process_name, status)
 
 
 async def start_pool_processor(processor_cls: Type[Pool]):
@@ -154,12 +156,10 @@ async def start_pool_processor(processor_cls: Type[Pool]):
     pool_processor = processor_cls(blockchain_config, constants)
     await pool_processor.start()
 
-    update_progress_watch = StopWatch(45)  # Dashboard idle time limit is 60 seconds.
     exit_signal = ExitSignal()
     while not exit_signal.is_set():
         await asyncio.sleep(2)
-        if update_progress_watch.expired():
-            pool_processor.update_task_state()
+        await pool_processor.update_task_state()
 
 
     await pool_processor.stop()
