@@ -176,16 +176,13 @@ class Launcher:
             uint16(self.pool_config["node_rpc_port"]),
             DEFAULT_ROOT_PATH, self.blockchain_config)
 
-        stored_status = False
         while not exit_event.is_set():
-            await asyncio.sleep(10)
+            await asyncio.sleep(45)
             try:
                 blockchain_state = await rpc_client.get_blockchain_state()
                 is_synced = blockchain_state["sync"]["synced"]
                 if is_synced:
-                    if not stored_status:
-                        await self.store.update_process_status("node", "synced")
-                        stored_status = is_synced
+                    await self.store.update_process_status("node", "synced")
                 else:
                     progress_height = blockchain_state["sync"]["sync_progress_height"]
                     tip_height = blockchain_state["sync"]["sync_tip_height"]
@@ -216,7 +213,6 @@ class Launcher:
             DEFAULT_ROOT_PATH, self.blockchain_config)
 
         logged_in = False
-        stored_status = None
         while not exit_event.is_set():
             await asyncio.sleep(10)
             try:
@@ -234,13 +230,8 @@ class Launcher:
                                       "Make sure your config fingerprint is correct.")
                     logging.info(f"Logging in: {response}")
                 if logged_in:
-                    synced = await rpc_client.get_synced()
-                    if synced:
-                        if not stored_status:
-                            await self.store.update_process_status("wallet", "synced")
-                            stored_status = synced
-                    else:
-                        await self.store.update_process_status("wallet", "not synced")
+                    sync_status = "synced" if await rpc_client.get_synced() else "not synced"
+                    await self.store.update_process_status("wallet", sync_status)
             except Exception as e:
                 error_stack = traceback.format_exc()
                 logging.error(f"Unexpected error in monitor_system_resource_loop: {error_stack}")
