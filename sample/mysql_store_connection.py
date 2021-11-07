@@ -9,9 +9,10 @@ import aiomysql
 # Ignore unimportant warning spam.
 warnings.filterwarnings('ignore', module=r"aiomysql")
 
-# chia_db2
-HOST = 'ls-9cf96b6e703a185b32c6b88723cccbe2eec810a2.ce5uedqhqlam.us-west-2.rds.amazonaws.com'
-PASS = '7Cl,_ig9Fk)~PPT7d!N%eRVeaDkB|<]O'
+# staging database.
+HOST = "ls-a90751c0c73a541369f0f823d72e7a2f408419f0.ce5uedqhqlam.us-west-2.rds.amazonaws.com"
+PASS = "Pi3UD~rMo]TR-&ELBi(d{,C%>yv0*E?*"
+
 USER = 'dbmasteruser'
 DATABASE = 'chia'
 MIN_CONNECTION = 6
