@@ -57,7 +57,7 @@ class PoolInfo:
         coin_hash: str = ""  # Coin hash ID.
         farmer_id: str = ""  # Or farmer launcher_id that found the block.
         luck: str = ""  # How lucky is this farmer (very unlucky, unlucky, average, lucky, very lucky)
-        elapsed: str = ""  # Minutes passed since this block was found.
+        date: str = ""  # Datetime when block was found.
         amount: float = 1.75  # Always 1.75 XCH
 
     pool_point: int  # Total points from all farmers during the pass x hour.
