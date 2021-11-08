@@ -6,6 +6,15 @@ from typing import List
 from dataclasses import dataclass, field
 from dataclasses_json import dataclass_json
 import json
+from datetime import datetime
+
+
+@dataclass_json
+@dataclass
+class BaseData:
+    def newer(self, other):
+        format = "%Y-%m-%d %H:%M:%S"
+        return datetime.strptime(self.date, format) > datetime.strptime(other.date, format)
 
 
 @dataclass_json
@@ -13,7 +22,7 @@ import json
 class GlobalInfo:
 
     @dataclass
-    class CoinPrice:
+    class CoinPrice(BaseData):
         """Price of coin (statistic page)."""
         date: str  # Date
         price: float  # Usd amount.
@@ -29,7 +38,7 @@ class PoolInfo:
     """Pool and netspace data."""
 
     @dataclass
-    class TotalFarmedBlock:
+    class TotalFarmedBlock(BaseData)::
         """Total block farmed in a day (statistic page)."""
         date: str  # Date.
         block: int  # Number of blocks.
@@ -44,12 +53,12 @@ class PoolInfo:
     @dataclass
     class FarmedBlock:
         """Used for list of recently farmed block."""
-        block: int  # Block number.
-        coin_hash: str  # Coin hash ID.
-        farmer_id: str  # Or farmer launcher_id that found the block.
-        luck: str  # How lucky is this farmer (very unlucky, unlucky, average, lucky, very lucky)
-        elapsed: str  # Minutes passed since this block was found.
-        amount: int  # Always 1.75 XCH
+        block: str = "" # Block number.
+        coin_hash: str = ""  # Coin hash ID.
+        farmer_id: str = ""  # Or farmer launcher_id that found the block.
+        luck: str = ""  # How lucky is this farmer (very unlucky, unlucky, average, lucky, very lucky)
+        elapsed: str = ""  # Minutes passed since this block was found.
+        amount: float = 1.75  # Always 1.75 XCH
 
     pool_point: int  # Total points from all farmers during the pass x hour.
     farmer_online: int  # Total number of farmers currently online.
@@ -101,9 +110,8 @@ class FarmerInfo:
         point: int  # Total farmer points earned from submitted partials for one hour.
         share: float  # Share percentage.
 
-    @dataclass_json
     @dataclass
-    class BlockReward:
+    class BlockReward(BaseData):
         """Reward to farmer for a block."""
         block: int = 0  #Block number.
         date: str = ""  #  Block win datetime.
@@ -176,9 +184,10 @@ class FarmerInfo:
 
 
 def name_to_cls():
-    """Used in mysql_store.py and pool_service.py to update and save pool info data."""
+    """Used in mysql_store.py and pool_service.py to map json to object."""
     return {
-        "GlobalInfo": api_protocol.GlobalInfo,
-        "PoolInfo": api_protocol.PoolInfo,
-        "Leaderboard": api_protocol.Leaderboard
+        "GlobalInfo": GlobalInfo,
+        "PoolInfo": PoolInfo,
+        "Leaderboard": Leaderboard,
+        "TotalFarmedBlock": PoolInfo.TotalFarmedBlock
     }

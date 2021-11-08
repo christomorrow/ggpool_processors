@@ -8,7 +8,7 @@ from typing import Dict, List
 import json
 from dataclasses import dataclass, field, asdict
 from dataclasses_json import dataclass_json
-
+import datetime
 
 
 class ApiProtocolTest(unittest.TestCase):
@@ -43,6 +43,17 @@ class ApiProtocolTest(unittest.TestCase):
         json_info = GlobalInfo.from_json(json_str)
         print("test_from_json_partial")
         pprint.pprint(json_info)
+
+    def test_base_info(self):
+        now = datetime.datetime.utcnow()
+        minute_ago = now - datetime.timedelta(minutes=1)
+        now_price = GlobalInfo.CoinPrice.from_json(
+            '{"date": "%s", "price": 1.0}' % now.strftime("%Y-%m-%d %H:%M:%S")
+        )
+        minute_ago_price = GlobalInfo.CoinPrice.from_json(
+            '{"date": "%s", "price": 2.0}' % minute_ago.strftime("%Y-%m-%d %H:%M:%S")
+        )
+        self.assertTrue(now_price.newer(minute_ago_price))
 
 
 
