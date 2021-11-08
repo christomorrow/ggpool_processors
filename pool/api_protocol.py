@@ -38,7 +38,7 @@ class PoolInfo:
     """Pool and netspace data."""
 
     @dataclass
-    class TotalFarmedBlock(BaseData)::
+    class TotalFarmedBlock(BaseData):
         """Total block farmed in a day (statistic page)."""
         date: str  # Date.
         block: int  # Number of blocks.
@@ -152,7 +152,7 @@ class FarmerInfo:
               # made to farmer, this is reset to 0. Divide by 10**12 to get XCH decimal amount.
                     # of 1% pool fees = pool take 0.75% fee.
     discount: float = 0 # Percent discount of pool fee for farmer. e.g. 25% discount
-    timestamp: str = ""  # When farmer first joined pool (Reset when farmer leave/rejoin).
+    date: str = ""  # When farmer first joined pool (Reset when farmer leave/rejoin).
     #  Sum of all paid to farm thus far.
     total_paid_xch: float = 0
     # Number of block this farmer found thus far.  Each block = 2 coins.
