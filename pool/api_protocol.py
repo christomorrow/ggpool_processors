@@ -12,6 +12,7 @@ import json
 @dataclass
 class GlobalInfo:
 
+    @dataclass
     class CoinPrice:
         """Price of coin (statistic page)."""
         date: str  # Date
@@ -56,7 +57,7 @@ class PoolInfo:
     block_farmed_day: int  # Total block farmed by the pool in 24 hour.
     block_farmed_month: int  # Total block farmed by the pool in 30 days.
     coin_per_tib: float  # Estimate amount of XCH earned per TiB.
-    total_farmed_block: TotalFarmedBlock
+    total_farmed_blocks: List[TotalFarmedBlock] = field(default_factory=list)  # Total blocks found per day.
     pool_netspaces: List[Netspace] = field(default_factory=list)  # List of netspace over the past 30 days.
     farmed_blocks: List[FarmedBlock] = field(default_factory=list)  # List of recently farmed blocks.
 
@@ -73,7 +74,7 @@ class Leaderboard:
         points: int  # Farmer's difficulty
         joined: str  # TODO: Make EPOC TIME.  Time joined.
 
-    leaders: List[Leader]
+    leaders: List[Leader] = field(default_factory=list)
 
 
 @dataclass_json
@@ -100,14 +101,15 @@ class FarmerInfo:
         point: int  # Total farmer points earned from submitted partials for one hour.
         share: float  # Share percentage.
 
+    @dataclass_json
     @dataclass
     class BlockReward:
         """Reward to farmer for a block."""
-        block: int  #Block number.
-        date: str  #  Block win datetime.
-        reward: float  # Amount of XCH rewarded to farmer (in decimal).
-        share: float   # The percent share for the reward payout compared to the rest of the pool.
-        fee: float  # Applied fee for this reward.
+        block: int = 0  #Block number.
+        date: str = ""  #  Block win datetime.
+        reward: float = 0  # Amount of XCH rewarded to farmer (in decimal).
+        share: float = 0   # The percent share for the reward payout compared to the rest of the pool.
+        fee: float = 0  # Applied fee for this reward.
 
     @dataclass
     class BlockFound:
@@ -133,7 +135,7 @@ class FarmerInfo:
         duration: int  # Minutes since last payout.
         amount: float  # XCH payout amount that was sent to farmer's wallet.
 
-    launcher_id: str  # Unique farmer ID provided by farmer client.
+    launcher_id: str = ""  # Unique farmer ID provided by farmer client.
     points: int = 0  # Total farmer points earned from submitted partials
                  # so far (x hours window).
     difficulty: int = 0  # Farmer current difficultly settings.
@@ -171,3 +173,12 @@ class FarmerInfo:
     plot_sizes: List[PlotSize] = field(default_factory=list)
     # Number of harvesters submitting partials.
     num_harvester: int = 0  # TODO: Test and calculate this.
+
+
+def name_to_cls():
+    """Used in mysql_store.py and pool_service.py to update and save pool info data."""
+    return {
+        "GlobalInfo": api_protocol.GlobalInfo,
+        "PoolInfo": api_protocol.PoolInfo,
+        "Leaderboard": api_protocol.Leaderboard
+    }
