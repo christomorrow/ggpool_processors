@@ -37,8 +37,9 @@ usage() {
   echo "    [start|stop|restart]     Program args."
   echo "reward                       Run pool_server.py"
   echo "    [start|stop|restart]     Program args."
-  echo "test                         Run pool_server.py"
+  echo "test                         Execute a test"
   echo "    [pool.store.mysql_store_stress_test MysqlStoreStressTest.test_insert_testdata] Python test path"
+  echo "    [tests.node_test]"
   echo "db                           MySQL commands."
   echo "    [create_table|create_db|simple_connect]    Program args."
   echo "    [clear_tables]           Whether to clear all table data."
@@ -51,6 +52,7 @@ command_args=("${all_args[@]:1}")
 if [[ -z "${CHIA_ROOT}" ]]; then
   echo "Expect environment variable CHIA_ROOT to be set to either '~/.chia/mainnet' or '~/.chia/testnet7'." && exit 1
 fi
+echo "Using ${CHIA_ROOT}"
 
 echo -e "Executing command: ${command} ${command_args[@]}"
 
@@ -105,8 +107,18 @@ function partial {
     run_program "pool.partial_processor" "${command_args[0]}" "${command_args[1]}"
 }
 
+function service {
+    run_program "pool.pool_service" "${command_args[0]}" "${command_args[1]}"
+}
+
 function test {
-    ./venv/bin/python -m "${command_args[0]}" "${command_args[1]}"
+    if [ -z "${command_args[1]}" ]; then
+        ./venv/bin/python -m "${command_args[0]}"
+    elif [ -z "${command_args[2]}" ]; then
+        ./venv/bin/python -m "${command_args[0]}" "${command_args[1]}"
+    elif [ -z "${command_args[3]}" ]; then
+          ./venv/bin/python -m "${command_args[0]}" "${command_args[1]}" "${command_args[2]}"
+    fi
 }
 
 function db {
@@ -141,13 +153,22 @@ function launcher {
             echo "Waiting for process to exit..." && sleep 1
         done
         return
-    fi
+      elif [ "$arg" == "kill" ]; then
+          if _is_py_process_running "$bin_name"; then
+              pgrep -af $bin_name | tail -1 | awk {'print $1'} | sudo xargs kill -SIGKILL
+          fi
+          while _is_py_process_running "$bin_name";
+          do
+              echo "Waiting for process to exit..." && sleep 1
+          done
+          return
+      fi
     ./venv/bin/python -m "${bin_name}" "${arg2}"
     _check_and_update
 }
 
 function node {
-    if [ "$CHIA_ROOT" == *"testnet"* ]; then
+    if [[ "${CHIA_ROOT}" == *"testnet"* ]]; then
         local wallet_id="$WALLET_ID_STAGING"
     else
         local wallet_id="$WALLET_ID_PROD"
@@ -180,6 +201,7 @@ function clone_node {
 }
 
 function kill {
+    # For launcher use kill pool.launcher
     local bin_name="${command_args[0]}"
     # Do twice.
     pgrep -af $bin_name | tail -1 | awk {'print $1'} | sudo xargs kill -SIGKILL
