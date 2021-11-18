@@ -30,11 +30,12 @@ class MysqlStore:
         self.hostname = socket.gethostname()
         self.lock = asyncio.Lock()
 
-    async def connect(self, loop=None, db_name: str=None):
-        ctx = None
+    async def connect(self, loop=None, db_name: str=None, enable_ssl=True):
         pass_wd = key_gen.decrypt_message(KEY_FILEPATH, ENCRYPTED_KEY)
-        pem_path = os.path.join(os.path.expanduser("~"), ".ssh/rds-combined-ca-bundle.pem")
-        ctx = ssl.create_default_context(cafile=pem_path)
+        ctx = None
+        if enable_ssl:
+            pem_path = os.path.join(os.path.expanduser("~"), ".ssh/rds-combined-ca-bundle.pem")
+            ctx = ssl.create_default_context(cafile=pem_path)
         if not loop:
             loop = asyncio.get_event_loop()
         self.db_pool = await aiomysql.create_pool(host=HOST, port=3306,
