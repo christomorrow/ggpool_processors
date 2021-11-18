@@ -46,6 +46,8 @@ class PendingPartialRecord(Streamable):
 class CollectedCoinRecord(Streamable):
     coin_hash: bytes32  # This uniquely identifies the singleton on the blockchain (ID for this farmer)
     amount: uint64
+    confirmed_block: uint64
+    timestamp: str
 
 
 @dataclass(frozen=True)

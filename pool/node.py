@@ -17,6 +17,7 @@ from math import floor
 from typing import Dict, Optional, Set, List, Tuple, Callable
 from secrets import token_bytes
 from unittest import mock
+import aiohttp
 
 from blspy import AugSchemeMPL, G1Element
 from chia.consensus.block_rewards import calculate_pool_reward
@@ -47,10 +48,9 @@ from chia.types.blockchain_format.vdf import VDFInfo
 from chia.full_node.signage_point import SignagePoint
 from chia.types.blockchain_format.classgroup import ClassgroupElement
 
-from .store.abstract import AbstractPoolStore
-from .store.mysql_store import MySqlPoolStore
+from .store.mysql_store import MysqlStore
 from .record import FarmerRecord, PendingPartialRecord
-from .util import error_dict, RequestMetadata, create_task
+from .util import error_dict, RequestMetadata, create_task, StopWatch
 from .rpc_pool import RpcClient, RpcPool
 
 from blspy import G2Element
@@ -75,12 +75,12 @@ class Node:
         blockchain_config: Dict,
         pool_config: Dict,
         constants: ConsensusConstants,
-        store: Optional[AbstractPoolStore],
+        store: Optional[MysqlStore],
         args=None
     ):
         self.blockchain_config = blockchain_config
         self.constants = constants
-        self.store: AbstractPoolStore = store
+        self.store: MysqlStore = store
         self.args = args
         rpc_kwargs = {
             "blockchain_config": self.blockchain_config,
@@ -142,7 +142,7 @@ class Node:
             await rpc.client.get_recent_signage_point_or_eos(None, sp_hash)
 
         # From actual node get_recent_signage_point_or_eos response (VDFInfo(challenge=<bytes32: ee2d0bd43515f9414e8650ddeb8670e8beb37aa992d3048f5bed226b190c0ae2>)
-        challenge = bytes.fromhex(self.test_challenges[sp_hash]) # Coordinate with sample_partial.
+        challenge = bytes.fromhex(self.test_challenges[sp_hash]) # Coordinate with test_partials.
         cc_vdf = VDFInfo(challenge, uint64(1200), ClassgroupElement.get_default_element())
         sp = SignagePoint(cc_vdf, None, None, None)
         return {
@@ -156,12 +156,15 @@ class Node:
             return await rpc.client.get_coin_records_by_puzzle_hashes(
                 scan_phs, include_spent_coins, start_height)
 
-    def get_test_coin(self):
-        with open(os.getcwd() + "/tests/sample_coins.json") as fp:
+    async def get_test_coin(self):
+        with open(os.getcwd() + "/tests/data/test_coins.json", "r+") as fp:
             data = json.load(fp)
             for row in data:
-                if row["available"] and row["p2_singleton_puzzle_hash"] not in self.absorbed_test_coin:
-                    self.absorbed_test_coin.add(row["p2_singleton_puzzle_hash"])
+                if row["available"] == "available":
+                    row["available"] = "used"
+                    fp.seek(0)
+                    fp.write(json.dumps(data))
+                    fp.truncate()
                     return row
         return None
 
@@ -172,7 +175,7 @@ class Node:
             confirmed_block_index = rpc.blockchain_state["peak"].height - self.confirmation_security_threshold
             spent_block_index = rpc.blockchain_state["peak"].height
 
-        self.test_coin = self.get_test_coin()
+        self.test_coin = await self.get_test_coin()
         if not self.test_coin:
             return []
         coin_solutions = self.test_coin["spend_bundle"]["coin_solutions"]
@@ -250,8 +253,6 @@ class Node:
             if peak_height - coin_record.confirmed_block_index > self.relative_lock_height:
                 logging.info(f"launcher_id {launcher_id} got enough confirmations to leave the pool")
                 is_pool_member = False
-
-        logging.info(f"Is {launcher_id} pool member: {is_pool_member}")
 
         if farmer_rec is not None and (
             farmer_rec.singleton_tip != buried_singleton_tip
@@ -358,15 +359,14 @@ class Node:
             with self.rpc_pool as rpc:
                 await rpc.client.push_tx(spend_bundle)
         except ValueError as e:
+            # TODO: Use API constant reference instead.
             if "DOUBLE_SPEND" not in str(e):
                 raise e
         return {"status": "SUCCESS"}
 
     def load_test_data(self):
-        self.test_coin = None
-        self.absorbed_test_coin = set()
         self.test_challenges = {}
-        with open(os.getcwd() + "/tests/sample_partial_request.json") as fp:
+        with open(os.getcwd() + "/tests/data/test_partials.json") as fp:
             data = json.load(fp)
             for row in data:
                 sp_hash = hexstr_to_bytes(row["partial"]["payload"]["sp_hash"])
@@ -438,7 +438,6 @@ class Node:
         # Call but do nothing to simulate blockchain query to be the same as in create_absorb_transaction().
         await self.get_coin_record_by_name(farmer_record.launcher_id)
         spend_bundle = SpendBundle.from_json_dict(self.test_coin["spend_bundle"])
-        self.test_coin = None
         return spend_bundle
 
     def is_synced(self):
@@ -447,6 +446,19 @@ class Node:
     async def get_peak_height(self):
         with self.rpc_pool as rpc:
             return rpc.blockchain_state["peak"].height
+
+    async def get_netspace(self):
+        with self.rpc_pool as rpc:
+            return uint64(rpc.blockchain_state["space"])
+
+    async def wait_for_sync(self, exit_event):
+        log_watch = StopWatch(60, first_run=True)
+        while not exit_event.is_set():
+            if self.is_synced():
+                return
+            if log_watch.expired():
+                logging.info("Waiting for node to be synced...")
+            await asyncio.sleep(3)
 
 
 class NodeRpcClient(RpcClient):
@@ -490,8 +502,11 @@ class NodeRpcClient(RpcClient):
             except Exception as e:
                 self.connection_ok = False
                 self.blockchain_state = {"peak": None}
-                error_stack = traceback.format_exc()
-                logging.error(f"Unexpected error in update_blockchain_state_loop: {error_stack}")
+                if isinstance(e, aiohttp.client_exceptions.ClientConnectorError):
+                    logging.warning("Failed to connect to node. Retrying...")
+                else:
+                    error_stack = traceback.format_exc()
+                    logging.error(f"Unexpected error in update_blockchain_state_loop: {error_stack}")
                 await asyncio.sleep(30)
 
     def is_synced(self):

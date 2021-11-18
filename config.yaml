@@ -13,7 +13,10 @@ server:
   server_port: 8080
   server_ssl_crt: /etc/letsencrypt/live/ggpool.org/fullchain.pem
   server_ssl_key: /etc/letsencrypt/live/ggpool.org/privkey.pem
-server_use_ssl: false # We're using Lightsail load balancer which covers SSL Certs.
+
+# Prod uses Lightsail load balancer which covers SSL Certs.
+# Testnet will use local installed certs (server_use_ssl: true).
+server_use_ssl: false
 
 # Only use for chia-blockchain logging.
 blockchain_logging:
@@ -36,5 +39,7 @@ wallet_rpc_port: 9256
 log_level: DEBUG
 test_level: 1
 statistic_level: 1
-
-region: us1
+pool_url:
+  us1: https://us1.ggpool.org
+  asia1: https://asia1.ggpool.org
+  euro1: https://euro1.ggpool.org

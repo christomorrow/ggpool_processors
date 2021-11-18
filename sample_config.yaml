@@ -1,8 +1,8 @@
-# Test only configs.
+# Sample config that extends base config.xml.
 #
 # Program expects these configs to be loaded from database in production.
 # Configs from here should be simple flatten key/pair values.
-pool_url: https://us1.ggpool.org
+pool_url: https://staging.ggpool.org
 min_difficulty: 10
 default_difficulty: 10
 authentication_token_timeout: 5
@@ -13,9 +13,9 @@ confirmation_security_threshold: 32
 partial_window_time_mins: 300
 pool_fee_payout_threshold: 1
 number_of_partials_target: 300
-time_target: 86400
+difficulty_time_target: 86400
 relative_lock_height: 32
-log_level: 1
+log_level: DEBUG
 test_level: 1
 statistic_level: 1
 
@@ -28,3 +28,4 @@ scan_start_height: 1000
 payout_threshold: 0.01
 max_additions_per_transaction: 400
 server_use_ssl: true # Requires https for test mode.
+region: us1

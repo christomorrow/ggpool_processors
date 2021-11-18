@@ -34,8 +34,6 @@ from chia.util.chia_logging import initialize_logging
 from chia.wallet.transaction_record import TransactionRecord
 from chia.pools.pool_puzzles import get_most_recent_singleton_coin_from_coin_spend
 
-from .store.abstract import AbstractPoolStore
-from .store.mysql_store import MySqlPoolStore
 from .record import FarmerRecord, PendingPartialRecord, FarmerPointRecord
 from .util import error_dict, RequestMetadata, update_json_file, ExitWatcher
 from .live_test_case import LiveTest, LiveStat, Level
@@ -60,6 +58,7 @@ class RewardProcessor(pool.Pool):
         # The exact amount we expect to collect for each block win.
         self.pool_coin_portion_to_collect = 1.75 * (10**12)
 
+        # Another check to make sure we don't add coin we've already seen.
         self.discovered_coin_hashes: Set[bytes32] = set()
 
     async def start(self):
@@ -133,7 +132,7 @@ class RewardProcessor(pool.Pool):
 
                     if (cr.coin.amount == self.pool_coin_portion_to_collect
                         and cr.coin.get_hash() not in self.discovered_coin_hashes):
-                        print('reward_processor:', cr.coin.get_hash().hex())
+                        logging.info("reward_processor coin hash %s", cr.coin.get_hash().hex())
                         await self.store.add_coin_to_be_collected(cr)
                         self.discovered_coin_hashes.add(cr.coin.get_hash())
 
@@ -172,6 +171,7 @@ class RewardProcessor(pool.Pool):
                         if singleton_coin_record is None:
                             continue
                         if singleton_coin_record.spent:
+                            # Note: for simulation, farmer must still be a member of pool, otherwise coin = spent.
                             logging.warning(
                                 f"Singleton coin {singleton_coin_record.coin.name()} is spent, will "
                                 f"not claim rewards"
@@ -184,11 +184,11 @@ class RewardProcessor(pool.Pool):
                             self.constants.GENESIS_CHALLENGE,
                         )
 
-                        # Enable for collecting spend_bundle for each farmer (for simulation only).
+                        # Enable for collecting coin data for each farmer (for simulation only).
                         #sample_spend_bundle = {
-                        #    rec.p2_singleton_puzzle_hash: "spend_bundle": spend_bundle.to_json_dict()
+                        #    "spend_bundle": spend_bundle.to_json_dict()
                         #}
-                        #update_json_file("sample_spend_bundle", sample_spend_bundle, is_update=True)
+                        #update_json_file("sample_spend_bundle.json", sample_spend_bundle, is_update=False)
 
                         if spend_bundle is None:
                             continue
@@ -197,9 +197,7 @@ class RewardProcessor(pool.Pool):
                         if push_tx_response["status"] == "SUCCESS":
                             for coin_spend in spend_bundle.coin_spends:
                                 if coin_spend.coin.amount == self.pool_coin_portion_to_collect:
-
-                                    await self.store.update_collected_coin(coin_spend.coin, True)
-
+                                    await self.store.update_collected_coin(coin_spend.coin, True, rec.launcher_id)
                                     logging.debug(f"Collected coin: {coin_spend}")
                                     coin_collected += 1
                                 else:

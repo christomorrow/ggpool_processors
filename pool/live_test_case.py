@@ -59,7 +59,8 @@ class LiveTest:
             "start",
             "wallet_report_loop",
             "clean_database_loop",
-            "computer_farmer_luck_loop"
+            "compute_farmer_statistics_loop",
+            "compute_pool_info_loop",
         )
     }
 

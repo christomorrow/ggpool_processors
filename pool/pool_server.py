@@ -43,7 +43,7 @@ from .pool import Pool
 from . import pool
 from .node import Node
 from .store.abstract import AbstractPoolStore
-from .store.mysql_store import MySqlPoolStore
+from .store.mysql_store import MysqlStore
 from .util import (
     error_response, error_dict, RequestMetadata, wrap_http_handler,
     get_ssl_context, post_metadata_from_request, update_json_file, ExitSignal,
@@ -55,8 +55,6 @@ from chia.pools.pool_puzzles import (
     get_delayed_puz_info_from_launcher_spend,
     launcher_id_to_p2_puzzle_hash,
 )
-from . import loki_logger
-from pool.rpc_pool import RpcPool
 
 
 class PoolServer(Pool):
@@ -96,7 +94,7 @@ class PoolServer(Pool):
       # This is what the user enters into the input field. This exact value will be stored on the blockchain
       self.min_difficulty = uint64(self.pool_config["min_difficulty"])  # 10 difficulty is about 1 proof a day per plot
       self.number_of_partials_target: int = self.pool_config["number_of_partials_target"]
-      self.time_target: int = self.pool_config["difficulty_time_target"]
+      self.difficulty_time_target: int = self.pool_config["difficulty_time_target"]
 
       self.info_default_res = self.pool_config["pool_info"]["default_res"]
       self.info_name = self.pool_config["pool_info"]["name"]
@@ -116,9 +114,6 @@ class PoolServer(Pool):
       self.add_task(self.put_pending_point_partials_loop)
 
       await self.test.passed()
-
-      #logger = logging.getLogger()
-      #logger.setLevel(logging.ERROR)
       logging.info("Pool Server started with mode=%s", self.args.mode)
 
     def setup_mock(self):
@@ -288,6 +283,9 @@ class PoolServer(Pool):
         if too_soon('post_farmer/launcher_id', post_farmer_request.payload.launcher_id, 1, 1):
           return error_response(PoolErrorCode.REQUEST_FAILED, "Too many /post_farmer request.")
 
+        # Uncomment for collecting farmer simulation data.
+        update_json_file("sample_post_farmer.json", await request_obj.json(), is_update=False)
+
         authentication_token_error = util.check_authentication_token(
             post_farmer_request.payload.launcher_id,
             post_farmer_request.payload.authentication_token,
@@ -420,7 +418,7 @@ class PoolServer(Pool):
         await self.test.passed()
         return obj_to_response(post_partial_response)
 
-    @Limit(max_calls=5)
+    @Limit(max_calls=500)
     async def get_login(self, request_obj) -> web.Response:
         """This allows the user to log in to a web interface."""
         launcher_id: bytes32 = hexstr_to_bytes(request_obj.rel_url.query["launcher_id"])
@@ -456,93 +454,89 @@ class PoolServer(Pool):
         response = {}
         if record is not None:
             response["farmer_record"] = farmer_record
-            recent_partials = await self.store.get_recent_partials(launcher_id, 20)
-            response["recent_partials"] = recent_partials
         await self.test.passed()
         return obj_to_response(response)
 
     async def add_farmer(self, request: PostFarmerRequest, metadata: RequestMetadata) -> Dict:
-        async with self.store.lock:
-            # TODO: Cache this.
-            farmer_record: Optional[FarmerRecord] = await self.store.get_farmer_record(request.payload.launcher_id)
-            if farmer_record is not None:
-                error_msg = f"Farmer with launcher_id {request.payload.launcher_id} already known."
-                await self.test.failed(error_msg)
-                return error_dict(PoolErrorCode.FARMER_ALREADY_KNOWN, error_msg)
+        # TODO: Cache this.
+        farmer_record: Optional[FarmerRecord] = await self.store.get_farmer_record(request.payload.launcher_id)
+        if farmer_record is not None:
+            error_msg = f"Farmer with launcher_id {request.payload.launcher_id} already known."
+            await self.test.failed(error_msg)
+            return error_dict(PoolErrorCode.FARMER_ALREADY_KNOWN, error_msg)
 
-            start_time = self.stat.start_time()
-            singleton_state_tuple: Optional[
-                Tuple[CoinSpend, PoolState, bool]
-            ] = await self.node.get_and_validate_singleton_state(request.payload.launcher_id)
-            await self.stat.add('add_farmer.get_and_validate_singleton_state', start_time)
+        start_time = self.stat.start_time()
+        singleton_state_tuple: Optional[
+            Tuple[CoinSpend, PoolState, bool]
+        ] = await self.node.get_and_validate_singleton_state(request.payload.launcher_id)
+        await self.stat.add('add_farmer.get_and_validate_singleton_state', start_time)
 
-            if singleton_state_tuple is None:
-                await self.test.failed(f"Invalid singleton {request.payload.launcher_id}")
-                return error_dict(PoolErrorCode.INVALID_SINGLETON, f"Invalid singleton {request.payload.launcher_id}")
+        if singleton_state_tuple is None:
+            await self.test.failed(f"Invalid singleton {request.payload.launcher_id}")
+            return error_dict(PoolErrorCode.INVALID_SINGLETON, f"Invalid singleton {request.payload.launcher_id}")
 
-            last_spend, last_state, is_member = singleton_state_tuple
-            if is_member is None:
-                await self.test.failed(f"Singleton is not assigned to this pool.")
-                return error_dict(PoolErrorCode.INVALID_SINGLETON, f"Singleton is not assigned to this pool.")
+        last_spend, last_state, is_member = singleton_state_tuple
+        if is_member is None:
+            await self.test.failed(f"Singleton is not assigned to this pool.")
+            return error_dict(PoolErrorCode.INVALID_SINGLETON, f"Singleton is not assigned to this pool.")
 
-            if (
-                request.payload.suggested_difficulty is None
-                or request.payload.suggested_difficulty < self.min_difficulty
-            ):
-                difficulty: uint64 = self.default_difficulty
-            else:
-                difficulty = request.payload.suggested_difficulty
+        if (
+            request.payload.suggested_difficulty is None
+            or request.payload.suggested_difficulty < self.min_difficulty
+        ):
+            difficulty: uint64 = self.default_difficulty
+        else:
+            difficulty = request.payload.suggested_difficulty
 
-            if len(hexstr_to_bytes(request.payload.payout_instructions)) != 32:
-                await self.test.failed(f"Payout instructions must be an xch address for this pool.")
-                return error_dict(
-                    PoolErrorCode.INVALID_PAYOUT_INSTRUCTIONS,
-                    f"Payout instructions must be an xch address for this pool.",
-                )
-
-            if not AugSchemeMPL.verify(last_state.owner_pubkey, request.payload.get_hash(), request.signature):
-                await self.test.failed(f"Invalid signature.")
-                return error_dict(PoolErrorCode.INVALID_SIGNATURE, f"Invalid signature.")
-
-            start_time = self.stat.start_time()
-            launcher_coin: Optional[CoinRecord] = await self.node.get_coin_record_by_name(
-                request.payload.launcher_id)
-            await self.stat.add('add_farmer.get_coin_record_by_name', start_time)
-
-            if launcher_coin is None or not launcher_coin.spent:
-              await self.test.failed(f"launcher_coin is None or launcher_coin.spent")
-              return error_dict(PoolErrorCode.REQUEST_FAILED, f"Server internal error.")
-
-            start_time = self.stat.start_time()
-            launcher_solution: Optional[CoinSpend] = await self.node.get_coin_spend(launcher_coin)
-            await self.stat.add('add_farmer.get_coin_spend', start_time)
-            delay_time, delay_puzzle_hash = get_delayed_puz_info_from_launcher_spend(launcher_solution)
-
-            if delay_time < 3600:
-                await self.test.failed(f"Delay time too short, must be at least 1 hour.")
-                return error_dict(PoolErrorCode.DELAY_TIME_TOO_SHORT, f"Delay time too short, must be at least 1 hour.")
-
-            p2_singleton_puzzle_hash = launcher_id_to_p2_puzzle_hash(
-                request.payload.launcher_id, delay_time, delay_puzzle_hash
+        if len(hexstr_to_bytes(request.payload.payout_instructions)) != 32:
+            await self.test.failed(f"Payout instructions must be an xch address for this pool.")
+            return error_dict(
+                PoolErrorCode.INVALID_PAYOUT_INSTRUCTIONS,
+                f"Payout instructions must be an xch address for this pool.",
             )
 
-            farmer_record = FarmerRecord(
-                request.payload.launcher_id,
-                p2_singleton_puzzle_hash,
-                delay_time,
-                delay_puzzle_hash,
-                request.payload.authentication_public_key,
-                last_spend,
-                last_state,
-                uint64(0),
-                difficulty,
-                request.payload.payout_instructions,
-                True,
-                0,
-                "0"
-            )
-            await self.store.add_farmer_record(farmer_record, metadata)
-            return PostFarmerResponse(self.welcome_message).to_json_dict()
+        if not AugSchemeMPL.verify(last_state.owner_pubkey, request.payload.get_hash(), request.signature):
+            await self.test.failed(f"Invalid signature.")
+            return error_dict(PoolErrorCode.INVALID_SIGNATURE, f"Invalid signature.")
+
+        start_time = self.stat.start_time()
+        launcher_coin: Optional[CoinRecord] = await self.node.get_coin_record_by_name(
+            request.payload.launcher_id)
+        await self.stat.add('add_farmer.get_coin_record_by_name', start_time)
+
+        if launcher_coin is None or not launcher_coin.spent:
+          await self.test.failed(f"launcher_coin is None or launcher_coin.spent")
+          return error_dict(PoolErrorCode.REQUEST_FAILED, f"Server internal error.")
+
+        start_time = self.stat.start_time()
+        launcher_solution: Optional[CoinSpend] = await self.node.get_coin_spend(launcher_coin)
+        await self.stat.add('add_farmer.get_coin_spend', start_time)
+        delay_time, delay_puzzle_hash = get_delayed_puz_info_from_launcher_spend(launcher_solution)
+
+        if delay_time < 3600:
+            await self.test.failed(f"Delay time too short, must be at least 1 hour.")
+            return error_dict(PoolErrorCode.DELAY_TIME_TOO_SHORT, f"Delay time too short, must be at least 1 hour.")
+
+        p2_singleton_puzzle_hash = launcher_id_to_p2_puzzle_hash(
+            request.payload.launcher_id, delay_time, delay_puzzle_hash
+        )
+        farmer_record = FarmerRecord(
+            request.payload.launcher_id,
+            p2_singleton_puzzle_hash,
+            delay_time,
+            delay_puzzle_hash,
+            request.payload.authentication_public_key,
+            last_spend,
+            last_state,
+            uint64(0),
+            difficulty,
+            request.payload.payout_instructions,
+            True,
+            0,
+            "0"
+        )
+        await self.store.add_farmer_record(farmer_record)
+        return PostFarmerResponse(self.welcome_message).to_json_dict()
 
     async def update_farmer(self, request: PutFarmerRequest, metadata: RequestMetadata) -> Dict:
         launcher_id = request.payload.launcher_id
@@ -651,11 +645,11 @@ class PoolServer(Pool):
             partial.payload.sp_hash, partial.payload.end_of_sub_slot)
 
         # Uncomment this to collect partial request data.
-        #sample_partial = {
-        #    "cc_vdf_challenge": response.get("signage_point").cc_vdf.challenge.hex(),
-        #    "partial": partial.to_json_dict()
-        #}
-        #update_json_file("sample_partial_request", sample_partial, is_update=False)
+        test_partials = {
+            "cc_vdf_challenge": response.get("signage_point").cc_vdf.challenge.hex(),
+            "partial": partial.to_json_dict()
+        }
+        update_json_file("sample_partials.json", test_partials, is_update=False)
 
         await self.stat.add('process_partial.get_recent_signage_point_or_eos', start_time)
         if response is None or response["reverted"]:
@@ -721,14 +715,14 @@ class PoolServer(Pool):
                 current_difficulty = farmer_record.difficulty
                 # Decide whether to update the difficulty.
                 # TODO: Optimize this.
-                recent_partials = await self.store.get_recent_partials(
+                recent_partials = await self.store.get_farmer_partials(
                     partial.payload.launcher_id, self.number_of_partials_target
                 )
                 # Only update the difficulty if we meet certain conditions.
                 new_difficulty: uint64 = self.difficulty_function(
                     recent_partials,
                     int(self.number_of_partials_target),
-                    int(self.time_target),
+                    int(self.difficulty_time_target),
                     current_difficulty,
                     time_received_partial,
                     self.min_difficulty,
@@ -778,7 +772,6 @@ async def start_pool_server():
     while not exit_signal.is_set():
         await asyncio.sleep(2)
         await pool_server.update_task_state()
-
     await pool_server.stop()
     await web_runner.cleanup()
 

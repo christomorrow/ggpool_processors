@@ -39,8 +39,7 @@ from chia.util.chia_logging import initialize_logging
 from chia.wallet.transaction_record import TransactionRecord
 from chia.pools.pool_puzzles import get_most_recent_singleton_coin_from_coin_spend
 
-from .store.abstract import AbstractPoolStore
-from .store.mysql_store import MySqlPoolStore
+from .store.mysql_store import MysqlStore
 from .record import FarmerRecord, PendingPartialRecord
 from .util import error_dict, RequestMetadata, create_task, StopWatch
 from .rpc_pool import RpcClient, RpcPool
@@ -52,7 +51,7 @@ class Wallet:
         self,
         blockchain_config: Dict,
         pool_config: Dict,
-        store: Optional[AbstractPoolStore],
+        store: Optional[MysqlStore],
         wallet_fingerprint,
         wallet_id
     ):
@@ -84,6 +83,15 @@ class Wallet:
     async def get_wallet_balance(self):
         with self.rpc_pool as rpc:
             return await rpc.client.get_wallet_balance(self.wallet_id)
+
+    async def wait_for_sync(self, exit_event):
+        log_watch = StopWatch(60, first_run=True)
+        while not exit_event.is_set():
+            if self.is_synced():
+                return
+            if log_watch.expired():
+                logging.info("Waiting for wallet to be synced...")
+            await asyncio.sleep(3)
 
 
 class WalletRpcClient(RpcClient):
@@ -128,11 +136,14 @@ class WalletRpcClient(RpcClient):
                     await self.log_in_and_skip()
                 if self.logged_in:
                     self.synced = await self.client.get_synced()
+                    self.connection_ok = True
                 await asyncio.sleep(30)
             except asyncio.CancelledError:
+                self.connection_ok = False
                 logging.info("Cancelled get_peak_loop, closing")
                 return
             except Exception as e:
+                self.connection_ok = False
                 erro_msg = f"Unexpected error in get_peak_loop: {e}"
                 logging.error(erro_msg)
                 await asyncio.sleep(30)
@@ -148,12 +159,3 @@ class WalletRpcClient(RpcClient):
 
     def is_synced(self):
         return self.logged_in and self.synced
-
-    async def wait_for_wallet_sync(self, exit_event):
-        log_watch = StopWatch(60, first_run=True)
-        while not exit_event.is_set():
-            if self.is_synced():
-                return
-            if log_watch.expired():
-                logging.info("Waiting for wallet to be synced...")
-            await asyncio.sleep(3)

@@ -11,6 +11,7 @@ import threading
 import asyncio
 import contextlib
 import signal
+import datetime
 
 from dataclasses import dataclass
 from typing import Dict, Mapping, Callable, Optional
@@ -22,7 +23,7 @@ from chia.protocols.pool_protocol import (
     ErrorResponse,
     validate_authentication_token,
 )
-from . import loki_logger
+from .tools import loki_logger
 from chia.util.ints import uint8, uint64, uint32, uint16
 from chia.types.blockchain_format.sized_bytes import bytes32
 
@@ -63,7 +64,8 @@ def wrap_http_handler(f) -> Callable:
                 res_object = {}
         except Exception as e:
             tb = traceback.format_exc()
-            logging.debug(f"Error while handling message: {tb}")
+            logging.error(f"Error while handling message: {tb}")
+            # TODO: Don't send internal error message.
             if len(e.args) > 0:
                 res_error = error_response(PoolErrorCode.SERVER_EXCEPTION, f"{e.args[0]}")
             else:
@@ -109,13 +111,13 @@ def update_json_file(filename, obj, is_update):
         try:
             data = json.load(f)
         except Exception:
-            data = []
+            data = {} if is_update else []
     if is_update:
         data.update(obj)
     else:
         data.append(obj)
     with open(file_path, "w+") as fp:
-        json.dump(data, fp, ensure_ascii=False)
+        json.dump(data, fp, ensure_ascii=False, indent=4, sort_keys=True)
 
 
 def dump_to_file(filename, obj):
@@ -249,7 +251,7 @@ class BaseThread(object):
     self.stopped.wait(timeout_seconds)
 
 
-class StopWatch(object):
+class StopWatch:
     """Class to helping with timing."""
 
     def __init__(self, stop_time, first_run=False, initial_backoff=None):
@@ -394,3 +396,14 @@ def _log_task_exception(task: asyncio.Task) -> None:
     except Exception:  # pylint: disable=broad-except
         error_stack = traceback.format_exc()
         logging.exception('Exception raised by task = %r', task)
+
+
+def datetime_isoformat(datetime_value):
+    if isinstance(datetime_value, datetime.datetime):
+        datetime_value = datetime_value.strftime("%Y-%m-%d %H:%M:%S")
+    return datetime.datetime.strptime(
+        datetime_value, "%Y-%m-%d %H:%M:%S").replace(tzinfo=datetime.timezone.utc).isoformat()
+
+
+def datetime_utcnow():
+    return datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat()

@@ -44,13 +44,25 @@ function blockchain {
     chmod +x ./scripts/install_chia-blockchain.sh
     ./scripts/install_chia-blockchain.sh "$release"
     pool.sh node start
-
 }
 
 function ggpool {
     local release=${command_args[1]}
     chmod +x ./scripts/install_ggpool_processors.sh
     ./scripts/install_ggpool_processors.sh "$release"
+    echo "
+    [Unit]
+    Description=Run pool process
+    [Service]
+    Type=simple
+    User=ubuntu
+    ExecStart=/bin/bash -c 'source /home/ubuntu/.profile && /home/ubuntu/ggpool_processors/pool.sh launcher start'
+    ExecStartPre=/bin/sleep 5
+    [Install]
+    WantedBy=multi-user.target" | sudo tee /etc/systemd/system/pool.service
+    echo "Enable and start pool processors: "
+    echo "sudo systemctl enable pool.service"
+    echo "sudo systemctl start pool"
 }
 
 

@@ -4,6 +4,7 @@ Periodically polls database for configuration changes and stop/start processes.
 """
 
 import os
+import aiohttp
 import asyncio
 import yaml
 import logging
@@ -15,8 +16,9 @@ import traceback
 import signal
 from pathlib import Path
 from typing import Dict, Optional, Set, List, Tuple, Callable, Type
+import pprint
 
-from .store.mysql_store import MySqlPoolStore
+from .store.pool_store import PoolStore
 from .live_test_case import LiveTest, LiveStat, Level
 
 from chia.util.default_root import DEFAULT_ROOT_PATH
@@ -26,21 +28,21 @@ from chia.util.config import load_config
 from chia.rpc.full_node_rpc_client import FullNodeRpcClient
 from chia.consensus.default_constants import DEFAULT_CONSTANTS
 from .util import deep_update, StopWatch, run_command, is_process_running, ExitSignal, ExitWatcher
-from . import git_tool
+from .tools import git_tool
 from chia.util.ints import uint16
 from chia.rpc.wallet_rpc_client import WalletRpcClient
 
 command_args = None
 launcher_instance = None
 parser = argparse.ArgumentParser(description='Run pool launcher.')
-parser.add_argument('--mode', type=str, default="", choices=["test", "sim", "prod"],
-                    nargs='?', help='Mode to run.  Default None for test mode.')
+parser.add_argument('--mode', type=str, default="test", choices=["test", "sim", "prod"],
+                    help='Mode to run.  Default None for test mode.')
 
 
 class Launcher:
 
     def __init__(self):
-        self.store = MySqlPoolStore(db_name='chia')
+        self.store = PoolStore()
 
         # If you want to log to a file: use filename='example.log', encoding='utf-8'
         logging.basicConfig(level=logging.DEBUG)
@@ -49,26 +51,23 @@ class Launcher:
             self.pool_config: Dict = yaml.safe_load(f)
 
         self.args, _ = parser.parse_known_args()
+        if self.is_prod():
+            self.args.mode = "prod"
+        logging.info("Launcher running in %s mode." % self.args.mode)
         self.main_loop_task = None
         self.task_loop_dict = {}
         self.hostname = socket.gethostname()
         self.ip_address = socket.gethostbyname(self.hostname)
         self.exit_event = asyncio.Event()
         self.blockchain_config = load_config(DEFAULT_ROOT_PATH, "config.yaml")
-        if not self.args.mode:
-            if os.environ.get("CHIA_ROOT", "").endswith("mainnet"):
-                self.args.mode = "prod"
-            else:
-                self.args.mode = "test"
-        logging.info("Running in %s mode." % self.args.mode)
         assert self.args.mode
 
     async def start(self):
         loop = asyncio.get_event_loop()
-        await self.store.connect(loop, self.args.mode)
-        configs, _ = await self.store.get_pool_configs(self.hostname)
+        db_name = "chia" if self.args.mode == "prod" else "chia_staging"
+        await self.store.connect(db_name=db_name)
+        configs, _ = await self.store.get_pool_configs()
         deep_update(self.pool_config, configs)
-        self.store.set_vm_name(self.pool_config["vm_name"])
         self.resource_stat = LiveStat("SystemResource", self.store, self.pool_config)
         self.process_stat = LiveStat("ProcessStatus", self.store, self.pool_config)
         await self.resource_stat.start()
@@ -95,7 +94,7 @@ class Launcher:
         exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=10)
         while not await exit_watcher.is_set(exit_check_secs=3):
             try:
-                configs, last_timestamp = await self.store.get_vm_configs(last_timestamp)
+                configs, last_timestamp = await self.store.get_process_configs(last_timestamp)
                 if not configs:
                     continue
 
@@ -123,15 +122,6 @@ class Launcher:
             except Exception as e:
                 error_stack = traceback.format_exc()
                 logging.error(f"Unexpected error in launcher_loop: {error_stack}")
-
-    async def has_src_update(self, project: str, expected_version: str, stored_version: str):
-        current_version = await git_tool.get_current_version(project)
-        if current_version != stored_version:
-            await self.store.update_process_status(project, current_version)
-        # If not version is set in db, do nothing.
-        if not expected_version:
-            return False
-        return current_version != expected_version
 
     async def stop_task(self, role: str):
         logging.info("Stopping task: %s", role)
@@ -177,9 +167,10 @@ class Launcher:
             DEFAULT_ROOT_PATH, self.blockchain_config)
 
         while not exit_event.is_set():
-            await asyncio.sleep(45)
+            await asyncio.sleep(30)
             try:
                 blockchain_state = await rpc_client.get_blockchain_state()
+
                 is_synced = blockchain_state["sync"]["synced"]
                 if is_synced:
                     await self.store.update_process_status("node", "synced")
@@ -189,6 +180,8 @@ class Launcher:
                     if tip_height > 0:
                         synced_percent = "%.1f%%" % ((progress_height / float(tip_height)) * 100)
                         await self.store.update_process_status("node", synced_percent)
+            except aiohttp.client_exceptions.ClientConnectorError:
+                logging.error("Launcher failed to connect to node.  Retrying...")
             except Exception as e:
                 error_stack = traceback.format_exc()
                 logging.error(f"Unexpected error in monitor_system_resource_loop: {error_stack}")
@@ -217,11 +210,8 @@ class Launcher:
             await asyncio.sleep(10)
             try:
                 if not logged_in:
-                    try:
-                        response = await rpc_client.log_in_and_skip(self.pool_config["wallet_fingerprint"])
-                    except aiohttp.client_exceptions.ClientConnectorError:
-                        logging.error("Failed to connect to wallet.")
-                        continue
+                    response = await rpc_client.log_in_and_skip(self.pool_config["wallet_fingerprint"])
+
                     if response["success"]:
                         logged_in = True
                     else:
@@ -232,6 +222,8 @@ class Launcher:
                 if logged_in:
                     sync_status = "synced" if await rpc_client.get_synced() else "not synced"
                     await self.store.update_process_status("wallet", sync_status)
+            except aiohttp.client_exceptions.ClientConnectorError:
+                logging.error("Launcher failed to connect to wallet.  Retrying...")
             except Exception as e:
                 error_stack = traceback.format_exc()
                 logging.error(f"Unexpected error in monitor_system_resource_loop: {error_stack}")
@@ -257,11 +249,10 @@ class Launcher:
     async def pool_process_loop(self, process_name: str,  exit_event: asyncio.Event):
         """Start up a pool process and monitor its execution."""
         args = [
-            "sudo",
-            "CHIA_ROOT=%s" % self.get_chia_root_path(),
             "./venv/bin/python",
             "-m",
             "pool." + process_name,
+            "--mode",
             self.args.mode
         ]
         process = await asyncio.create_subprocess_exec(*args)
@@ -281,10 +272,10 @@ class Launcher:
         await self.store.update_process_status(process_name, "stopped")
 
     async def monitor_system_resource_loop(self):
-        hdd_update_watch = StopWatch(360, first_run=True)
         def convert_to_gbit(value):
             return value/1024./1024./1024.*8
-
+        hdd_update_watch = StopWatch(360, first_run=True)
+        update_interval_secs = 20
         net_value = 0
         while True:
             try:
@@ -303,29 +294,24 @@ class Launcher:
                     used_percent = hdd.used / float(hdd.total) * 100
                     await self.resource_stat.add("disk", used_percent, type="resource")
 
-                await asyncio.sleep(10)
+                await asyncio.sleep(update_interval_secs)
             except asyncio.CancelledError:
                 logging.info("Cancelled monitor_system_resource_loop, closing")
                 return
             except Exception as e:
                 error_stack = traceback.format_exc()
                 logging.error(f"Unexpected error in monitor_system_resource_loop: {error_stack}")
-                await asyncio.sleep(10)
+                await asyncio.sleep(update_interval_secs)
 
     async def chia_command(self, command: str, run_init=False, background=False):
         """Executes a chia CLI command."""
         blockchain_path = os.path.expanduser(self.pool_config["blockchain_path"])
-        env = {"CHIA_ROOT": self.get_chia_root_path()}
         activate = ". venv/bin/activate && "
         if run_init:
-            await run_command(
-                activate + "chia init --fix-ssl-permissions",
-                env=env, cwd=blockchain_path)
-            await run_command(
-                activate + "chia configure -t true",
-                env=env, cwd=blockchain_path)
-        return await run_command(activate + command, env=env, cwd=blockchain_path,
-                                 background=background)
+            await run_command(activate + "chia init --fix-ssl-permissions", cwd=blockchain_path)
+            if not self.is_prod():
+                await run_command(activate + "chia configure -t true", cwd=blockchain_path)
+        return await run_command(activate + command, cwd=blockchain_path, background=background)
 
     def is_task_running(self, role: str):
         if role in self.task_loop_dict:
@@ -333,11 +319,23 @@ class Launcher:
         return False
 
     def get_chia_root_path(self):
-        if self.args.mode == "prod":
+        if self.is_prod():
             root_path = os.path.expanduser(self.pool_config["mainnet_path"])
         else:
             root_path = os.path.expanduser(self.pool_config["testnet_path"])
         return Path(root_path).resolve()
+
+    def is_prod(self):
+        return self.args.mode == "prod" or os.environ.get("CHIA_ROOT", "").endswith("mainnet")
+
+    async def has_src_update(self, project: str, expected_version: str, stored_version: str):
+        current_version = await git_tool.get_current_version(project)
+        if current_version != stored_version:
+            await self.store.update_process_status(project, current_version)
+        # If not version is set in db, do nothing.
+        if not expected_version:
+            return False
+        return current_version != expected_version
 
 
 def _handle_task_result(task: asyncio.Task) -> None:

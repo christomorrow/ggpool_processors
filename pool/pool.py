@@ -16,7 +16,7 @@ from pathlib import Path
 
 from typing import Dict, Optional, Set, List, Tuple, Callable, Type
 
-from .store.mysql_store import MySqlPoolStore
+from .store.pool_store import PoolStore
 from .live_test_case import Level
 
 from chia.util.default_root import DEFAULT_ROOT_PATH
@@ -25,13 +25,12 @@ from chia.consensus.constants import ConsensusConstants
 from chia.util.config import load_config
 from chia.consensus.default_constants import DEFAULT_CONSTANTS
 from .util import deep_update, ExitSignal, StopWatch, ExitWatcher
-from . import loki_logger
+from .tools import loki_logger
 from .live_test_case import LiveTest, LiveStat, Level
 
-command_args = None
 parser = argparse.ArgumentParser(description='Run pool processor.')
 parser.add_argument('--mode', type=str, default="test", choices=["test", "sim", "prod"],
-                    nargs='?', help='Mode to run.  Default None for test mode.')
+                    help='Mode to run.  Default None for test mode.')
 
 
 class Pool:
@@ -39,7 +38,7 @@ class Pool:
     def __init__(self, blockchain_config: Dict, constants: ConsensusConstants):
         self.blockchain_config = blockchain_config
         self.constants = constants
-        self.store = MySqlPoolStore(db_name='chia')
+        self.store = PoolStore()
         self.hostname = socket.gethostname()
         self.exit_event = asyncio.Event()
         self.tasks = []
@@ -56,10 +55,11 @@ class Pool:
         self.process_name = re.sub(r'(?<!^)(?=[A-Z])', '_', self.__class__.__name__)
 
     async def start(self):
-        await self.store.connect(mode=self.args.mode)
+        db_name = "chia" if self.args.mode == "prod" else "chia_staging"
+        await self.store.connect(db_name=db_name)
         await self.load_pool_configs(is_first_load=True)
-        self.store.set_vm_name(self.pool_config["vm_name"])
-        self.setup_logging()  # We need vm_name from database.
+        self.setup_logging()
+        logging.info("%s running in %s mode." % (self.process_name, self.args.mode))
         self.test = LiveTest(self.__class__.__name__, self.store, self.pool_config)
         self.stat = LiveStat(self.__class__.__name__, self.store, self.pool_config)
         await self.test.start()
@@ -89,7 +89,7 @@ class Pool:
     def setup_logging(self):
         loki_logger.enable_logging(
             self.pool_config,
-            self.store.vm_name,
+            self.store.hostname,
             self.__class__.__name__,
             self.args.mode)
         self.update_log_level()
@@ -106,9 +106,10 @@ class Pool:
 
     async def load_pool_configs(self, is_first_load: bool):
         """Loads config from database if there are any recent modification."""
-        configs, timestamp = await self.store.get_pool_configs(self.hostname, self.pool_config_timestamp)
+        configs, timestamp = await self.store.get_pool_configs(self.pool_config_timestamp)
         if configs:
-            log_level_changed = configs["log_level"] != self.pool_config["log_level"]
+            log_level_changed = (configs.get("log_level") and
+                                 configs["log_level"] != self.pool_config["log_level"])
             self.pool_config_timestamp = timestamp
             deep_update(self.pool_config, configs)
             if log_level_changed:
@@ -123,7 +124,7 @@ class Pool:
             try:
                 await self.load_pool_configs(is_first_load=False)
             except Exception as e:
-                logging.error(f"Unexpected error in get_pool_configs_loop: {e}")
+                self.print_loop_error(e)
 
     def add_task(self, task: Callable):
         self.tasks.append(asyncio.create_task(task()))
@@ -138,10 +139,10 @@ class Pool:
     async def update_task_state(self):
         if self.update_progress_watch.expired():
             # All loop tasks should be running, if not, add report.
-            num_done = len(t for t in self.tasks if not t.done())
+            num_running = len([t for t in self.tasks if not t.done()])
             num_task = len(self.tasks)
-            if num_done < num_task:
-                status = f"{num_tasks - num_done}/{num_tasks}"
+            if num_running < num_task:
+                status = f"{num_running}/{num_task}"
             else:
                 status = "running"
             await self.store.update_process_status(self.process_name, status)
@@ -160,6 +161,5 @@ async def start_pool_processor(processor_cls: Type[Pool]):
     while not exit_signal.is_set():
         await asyncio.sleep(2)
         await pool_processor.update_task_state()
-
 
     await pool_processor.stop()

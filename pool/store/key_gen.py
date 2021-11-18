@@ -24,11 +24,11 @@ def encrypt_message():
     print("Encryped message: ", fern.encrypt(encoded_message))
 
 
-def decrypt_message(key_name, encrypted_message):
+def decrypt_message(key_filepath, encrypted_message):
     """
     Decrypts an encrypted message
     """
-    with open(KEY_PATH + key_name, "r") as fp:
+    with open(key_filepath, "r") as fp:
         key = fp.read()
     fern = Fernet(key)
     decrypted_message = fern.decrypt(encrypted_message)

@@ -45,7 +45,7 @@ class ApiProtocolTest(unittest.TestCase):
         pprint.pprint(json_info)
 
     def test_base_info(self):
-        now = datetime.datetime.utcnow()
+        now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
         minute_ago = now - datetime.timedelta(minutes=1)
         now_price = GlobalInfo.CoinPrice.from_json(
             '{"date": "%s", "price": 1.0}' % now.strftime("%Y-%m-%d %H:%M:%S")
@@ -55,6 +55,16 @@ class ApiProtocolTest(unittest.TestCase):
         )
         self.assertTrue(now_price.newer(minute_ago_price))
 
+    def test_datetime_timezone(self):
+        now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat()
+        out = datetime_isoformat("2021-11-08 05:34:18")
+        print(now)
+        print(out)
+
+
+def datetime_isoformat(datetime_str):
+    return datetime.datetime.strptime(
+        datetime_str, "%Y-%m-%d %H:%M:%S").replace(tzinfo=datetime.timezone.utc).isoformat()
 
 
 if __name__ == "__main__":

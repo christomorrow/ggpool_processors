@@ -36,7 +36,7 @@ class PaymentProcessor(pool.Pool):
 
     async def start(self):
         await super().start()
-        self.node = Node(self.blockchain_config, self.pool_config, self.constants, self.store)
+        self.node = Node(self.blockchain_config, self.pool_config, self.constants, self.store, self.args)
         self.wallet = Wallet(
             self.blockchain_config,
             self.pool_config,
@@ -127,7 +127,7 @@ class PaymentProcessor(pool.Pool):
 
     async def submit_payment_loop(self):
         """Pull payments from queue and submit payment in bulk to blockchain."""
-        await self.wallet.wait_for_wallet_sync(self.exit_event)
+        await self.wallet.wait_for_sync(self.exit_event)
         logging.info("Wallet synced.")
         await self.test.passed()
         exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=10)
@@ -135,8 +135,8 @@ class PaymentProcessor(pool.Pool):
             try:
                 if not self.pending_payments.qsize():
                     continue
-                await self.wait_for_wallet_sync()
-                payment_targets = await self.pending_payments.get_nowait()
+                await self.wallet.wait_for_sync(self.exit_event)
+                payment_targets = self.pending_payments.get_nowait()
                 logging.info(f"Submitting a payment: {payment_targets}")
 
                 try:
@@ -153,19 +153,21 @@ class PaymentProcessor(pool.Pool):
 
                 logging.debug(f"Transaction: {transaction}")
 
+                peak_height = await self.node.get_peak_height()
                 while (
                     not transaction.confirmed
                     or not (peak_height - transaction.confirmed_at_height) > self.confirmation_security_threshold
                 ):
                     start_time = self.stat.start_time()
                     transaction = await self.wallet.get_transaction(transaction.name)
-                    peak_height = self.node.get_peak_height()
+                    peak_height = await self.node.get_peak_height()
                     logging.info(f"Waiting for transaction to obtain {self.confirmation_security_threshold} confirmations")
                     if not transaction.confirmed:
                         logging.info(f"Not confirmed. In mempool? {transaction.is_in_mempool()}")
                     else:
                         logging.info(f"Confirmations: {peak_height - transaction.confirmed_at_height}")
                     await self.stat.add("submit_payment_loop.get_transaction", start_time, count=len(payment_targets))
+                    await asyncio.sleep(10)
 
                 await self.store.update_payment_status(payment_targets, True, transaction.confirmed_at_height)
                 logging.info(f"Successfully confirmed payments {payment_targets}")

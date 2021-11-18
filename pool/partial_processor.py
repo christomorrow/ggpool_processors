@@ -8,6 +8,7 @@ from asyncio import Task
 from math import floor
 from typing import Dict, Optional, Set, List, Tuple, Callable
 from unittest import mock
+import json
 
 from chia.consensus.block_rewards import calculate_pool_reward
 from chia.pools.pool_wallet_info import PoolState
@@ -27,6 +28,7 @@ from .util import error_dict, RequestMetadata, ExitWatcher
 from .live_test_case import LiveTest, LiveStat, Level
 from .node import Node
 from . import pool
+from .api_protocol import FarmerInfo
 
 from chia.consensus.default_constants import DEFAULT_CONSTANTS
 from chia.util.config import load_config
@@ -53,6 +55,9 @@ class PartialProcessor(pool.Pool):
         self.invalid_partials = []
         self.valid_partials = []
 
+        # Another check to make sure we don't re-disitrubte coin that's already distributed.
+        self.distributed_coin_hashes: Set[bytes32] = set()
+
     async def start(self):
         await super().start()
         self.node = Node(self.blockchain_config, self.pool_config, self.constants, self.store, self.args)
@@ -65,7 +70,7 @@ class PartialProcessor(pool.Pool):
         self.partial_confirmation_delay: int = self.pool_config["partial_confirmation_delay"]
         # After this many confirmations, a transaction is considered final and irreversible
         self.confirmation_security_threshold = self.pool_config["confirmation_security_threshold"]
-        # The time window that we keep the partials for.
+        # The time window that we keep the partials and use for calculating farmer shares.
         self.partial_window_time_secs = self.pool_config["partial_window_time_mins"] * 60
         self.pool_fee = self.pool_config["pool_fee"]
 
@@ -202,8 +207,9 @@ class PartialProcessor(pool.Pool):
         return point_sum_dict, total_point
 
     async def distribute_block_reward_loop(self):
-        """
-        Distribute collected coin to all farmers.
+        """Distribute collected coin to all farmers.
+
+        We do this in partial_processor.py because we already loaded all the partials data.
 
         Calculates the points of each farmer, and split the coin into XCH for each farmer
         proportionally to what they own and total pool points.
@@ -215,54 +221,68 @@ class PartialProcessor(pool.Pool):
         exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=60)
         while not await exit_watcher.is_set():
             try:
-                coin_records = await self.store.get_collected_coins()
-                total_amount_claimed = sum([c.amount for c in coin_records])
-                pre_pool_coin_fee_amount = int(total_amount_claimed * self.pool_fee)
+                # Process a single coin at a time allowing pool_service.py to pick up farmer pool reward data.
+                coin = await self.store.get_collected_coin()
 
-                # Always update points.
-                # TODO: Handle long period with no coin earn.
-                has_coin_to_distribute = total_amount_claimed >= calculate_pool_reward(uint32(1))
+                # Always call to update points despite coin or no coin.
                 point_sum_dict, total_point = await self.get_point_sum_and_update_partials(
-                    has_coin_to_distribute)
+                    coin is not None)
 
-                if not has_coin_to_distribute:
-                    logging.debug(f"No coin to distribute: {total_amount_claimed}, skipping payout.")
+                if not coin:
+                    logging.debug(f"No coin to distribute: Skipping payout.")
                     continue
 
-                logging.info(f"Total amount claimed: {total_amount_claimed / (10 ** 12)}")
+                if coin.coin_hash in self.distributed_coin_hashes:
+                    raise Exception("Unexpected distributed coin found.")
+
+                pre_pool_coin_fee_amount = int(coin.amount * self.pool_fee)
+
+                logging.info(f"Total amount claimed: {coin.amount / (10 ** 12)}")
                 logging.info(f"Pre-discount pool fee coin amount (includes blockchain fee) "
                              f"{pre_pool_coin_fee_amount  / (10 ** 12)}")
-                logging.info(f"Total amount to distribute: {total_amount_claimed  / (10 ** 12)}")
+                logging.info(f"Total amount to distribute: {coin.amount  / (10 ** 12)}")
 
-                if total_point > 0:
-                    start_time = self.stat.start_time()
-                    mojo_per_point = floor(total_amount_claimed / total_point)
-                    logging.info(f"Paying out {mojo_per_point} mojo / point")
-
-                    payout_list: List(Tuple) = []
-                    pool_fee_total = 0
-                    for launcher_id, point in point_sum_dict.items():
-                        if point > 0:
-                            xch_payout_amount = point * mojo_per_point
-                            pool_fee = xch_payout_amount * self.pool_fee
-                            xch_payout_amount -= pool_fee
-                            pool_fee_total += pool_fee
-                            payout_list.append((xch_payout_amount, launcher_id))
-
-                            logging.debug(f"Paying farmer {xch_payout_amount}. Discounted fee: {pool_fee}.")
-
-                    logging.info(f"Total pool fee collected (after discount) (includes blockchain fee)"
-                                 f"{pool_fee_total  / (10 ** 12)}")
-                    async with self.store.lock:
-                        await self.store.mark_coin_distributed(coin_records)
-                        await self.store.add_pool_fee(pool_fee_total)
-                        await self.store.increment_farmer_xch(payout_list)
-                        await self.test.passed()
-                        # TODO: Add better test assertions here.
-                        await self.stat.add("distribute_block_reward_loop", start_time,
-                                            count=len(point_sum_dict))
-                else:
+                if total_point <= 0:
                     logging.info(f"No points for any farmer.")
+                    continue
+
+                start_time = self.stat.start_time()
+                mojo_per_point = floor(coin.amount / total_point)
+                logging.info(f"Paying out {mojo_per_point} mojo / point")
+
+                payout_list: List(Tuple) = []
+                pool_fee_total = 0
+                for launcher_id, point in point_sum_dict.items():
+                    if point > 0:
+                        xch_payout_amount = point * mojo_per_point
+                        pool_fee = xch_payout_amount * self.pool_fee
+                        xch_payout_amount -= pool_fee
+                        pool_fee_total += pool_fee
+
+                        share_percent = point / float(total_point) * 100
+                        block_reward = FarmerInfo.BlockReward(
+                            coin.confirmed_block,
+                            coin.timestamp,
+                            xch_payout_amount / (10 ** 12),
+                            share_percent,
+                            pool_fee / (10 ** 12))
+                        payout_list.append((xch_payout_amount, block_reward.to_json(), launcher_id))
+
+                        logging.debug(f"Paying farmer {xch_payout_amount}. Discounted fee: {pool_fee}.")
+
+                logging.info(f"Total pool fee collected (after discount) (includes blockchain fee)"
+                             f"{pool_fee_total  / (10 ** 12)}")
+                async with self.store.lock:
+                    await self.store.mark_coin_distributed(coin)
+                    self.distributed_coin_hashes.add(coin.coin_hash)
+                    await self.store.add_pool_fee(pool_fee_total)
+                    await self.store.increment_farmer_xch(payout_list)
+                    await self.store.update_pool_data("pool_point", total_point)
+                    await self.test.passed()
+                    # TODO: Add better test assertions here.
+                    await self.stat.add("distribute_block_reward_loop", start_time,
+                                        count=len(point_sum_dict))
+
             except Exception as e:
                 error_msg = self.print_loop_error(e)
                 await self.test.failed(error_msg)

@@ -1,0 +1,692 @@
+from pathlib import Path
+import time
+from typing import Optional, Set, List, Tuple, Dict, Sequence
+from collections import OrderedDict
+import socket
+import json
+import aiomysql
+import os
+import logging
+import pprint
+from datetime import datetime, timedelta
+
+from blspy import G1Element
+from chia.pools.pool_wallet_info import PoolState
+from chia.types.coin_spend import CoinSpend
+from chia.util.ints import uint64, uint32
+from chia.types.blockchain_format.coin import Coin
+from chia.types.blockchain_format.sized_bytes import bytes32
+from chia.types.coin_record import CoinRecord
+
+from ..record import (
+    FarmerRecord, PendingPartialRecord, CollectedCoinRecord, FarmerPointRecord,
+    FarmerXchRecord, TestResultRecord, StatResultRecord, VmConfig)
+from ..util import maybe_to_number, datetime_isoformat
+from ..api_protocol import FarmerInfo, PoolInfo
+from .. import api_protocol
+from .mysql_store import MysqlStore
+from . import data_record
+
+
+class PoolStore(MysqlStore):
+
+    @staticmethod
+    def _row_to_farmer_record(row) -> FarmerRecord:
+        return FarmerRecord(
+            bytes.fromhex(row[1]),
+            bytes.fromhex(row[2]),
+            row[3],
+            bytes.fromhex(row[4]),
+            G1Element.from_bytes(bytes.fromhex(row[5])),
+            CoinSpend.from_bytes(row[6]),
+            PoolState.from_bytes(row[7]),
+            row[8],
+            row[9],
+            row[10],
+            True if row[11] == 1 else False,
+            row[12],
+            row[13]
+        )
+
+    async def add_farmer_record(self, farmer_record: FarmerRecord):
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                "INSERT INTO farmers (launcher_id, p2_singleton_puzzle_hash, delay_time, "
+                "delay_puzzle_hash, authentication_public_key, singleton_tip, singleton_tip_state,"
+                "points, difficulty, payout_instructions, is_pool_member) "
+                "VALUES(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                (
+                    farmer_record.launcher_id.hex(),
+                    farmer_record.p2_singleton_puzzle_hash.hex(),
+                    str(farmer_record.delay_time),
+                    farmer_record.delay_puzzle_hash.hex(),
+                    bytes(farmer_record.authentication_public_key).hex(),
+                    bytes(farmer_record.singleton_tip),
+                    bytes(farmer_record.singleton_tip_state),
+                    str(farmer_record.points),
+                    str(farmer_record.difficulty),
+                    farmer_record.payout_instructions,
+                    int(farmer_record.is_pool_member),
+                ),
+            )
+            await connection.commit()
+
+    async def update_farmer_record(self, farmer_record: FarmerRecord):
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                "UPDATE farmers SET "
+                "p2_singleton_puzzle_hash=%s, "
+                "delay_time=%s, "
+                "delay_puzzle_hash=%s, "
+                "authentication_public_key=%s, "
+                "singleton_tip=%s, "
+                "singleton_tip_state=%s, "
+                "difficulty=%s, "
+                "payout_instructions=%s, "
+                "is_pool_member=%s "
+                "WHERE launcher_id=%s",
+                (
+                    farmer_record.p2_singleton_puzzle_hash.hex(),
+                    str(farmer_record.delay_time),
+                    farmer_record.delay_puzzle_hash.hex(),
+                    bytes(farmer_record.authentication_public_key).hex(),
+                    bytes(farmer_record.singleton_tip),
+                    bytes(farmer_record.singleton_tip_state),
+                    str(farmer_record.difficulty),
+                    farmer_record.payout_instructions,
+                    int(farmer_record.is_pool_member),
+                    farmer_record.launcher_id.hex(),
+                ),
+            )
+            await connection.commit()
+
+    async def get_farmer_record(self, launcher_id: bytes32) -> Optional[FarmerRecord]:
+        # TODO(pool): use cache
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                "SELECT * from farmers where launcher_id=%s",
+                (launcher_id.hex(),),
+            )
+            row = await cursor.fetchone()
+            if row is None:
+                return None
+            return self._row_to_farmer_record(row)
+
+    async def update_difficulty(self, launcher_id: bytes32, difficulty: uint64):
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                f"UPDATE farmers SET difficulty=%s WHERE launcher_id=%s", (str(difficulty), launcher_id.hex())
+            )
+            await connection.commit()
+
+    async def update_singleton(
+        self,
+        launcher_id: bytes32,
+        singleton_tip: CoinSpend,
+        singleton_tip_state: PoolState,
+        is_pool_member: bool,
+    ):
+        if is_pool_member:
+            entry = (bytes(singleton_tip), bytes(singleton_tip_state), 1, launcher_id.hex())
+        else:
+            entry = (bytes(singleton_tip), bytes(singleton_tip_state), 0, launcher_id.hex())
+
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                "UPDATE farmers SET singleton_tip=%s, singleton_tip_state=%s, is_pool_member=%s "
+                "WHERE launcher_id=%s", (entry),
+            )
+            await connection.commit()
+
+    async def get_pay_to_singleton_phs(self, start_index: int) -> Set[bytes32]:
+        async with self.pool() as (connection, cursor):
+            # Order by descending so we can grab the index in the first row.
+            # TODO: filter out obsolete farmers.
+            await cursor.execute("SELECT p2_singleton_puzzle_hash, id from farmers WHERE id > %s "
+                                 "ORDER BY id DESC", start_index)
+            rows = await cursor.fetchall()
+            all_phs: Set[bytes32] = set()
+            for row in rows:
+                all_phs.add(bytes32(bytes.fromhex(row[0])))
+            if rows:
+              start_index = int(rows[0][1])
+            return all_phs, start_index
+
+    async def get_farmer_records_for_p2_singleton_phs(self, puzzle_hashes: Set[bytes32]) -> List[FarmerRecord]:
+        if len(puzzle_hashes) == 0:
+            return []
+        puzzle_hashes_db = tuple([ph.hex() for ph in list(puzzle_hashes)])
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                f'SELECT * from farmers WHERE p2_singleton_puzzle_hash in ({"%s," * (len(puzzle_hashes_db) - 1)}%s)',
+                (puzzle_hashes_db),
+            )
+            rows = await cursor.fetchall()
+            return [self._row_to_farmer_record(row) for row in rows]
+
+    async def get_farmer_points_info(self) -> List[FarmerPointRecord]:
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(f"SELECT launcher_id, points, discount from farmers WHERE points > 0")
+            rows = await cursor.fetchall()
+            return [FarmerPointRecord(
+                bytes.fromhex(launcher_id), points, discount
+            ) for launcher_id, points, discount in rows]
+
+    async def get_farmer_xch_and_payout_instructions(self, payout_threshold: uint64) -> List[Tuple[uint64, bytes]]:
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(f"SELECT launcher_id, xch, payout_instructions from farmers WHERE xch>%s", str(payout_threshold))
+            rows = await cursor.fetchall()
+            return [FarmerXchRecord(
+                bytes.fromhex(launcher_id), xch, bytes.fromhex(payout_instructions)
+            ) for launcher_id, xch, payout_instructions in rows]
+
+    async def increment_farmer_xch(self, payout_list: List[Tuple]):
+        """This query executes on all farmers with xch > 0."""
+        await self.execute_multi(
+            "UPDATE farmers set xch=xch+%s, block_reward=%s WHERE launcher_id=%s", payout_list)
+
+    async def clear_farmer_xch_and_insert_payouts(self, farmer_xch_records: List[FarmerXchRecord]):
+        """Clear farmer's xch and add to payouts records for processing payment."""
+        async with self.pool() as (connection, cursor):
+            launcher_ids = [farmer.launcher_id.hex() for farmer in farmer_xch_records]
+            await cursor.execute(
+                f'UPDATE farmers SET total_paid_xch=(total_paid_xch+xch), xch=0 WHERE launcher_id IN ({"%s," * (len(launcher_ids) - 1)}%s)',
+                launcher_ids)
+
+            #  Add pending payouts.
+            batch_id = time.time_ns()
+            data = [(
+                farmer.launcher_id.hex(),
+                farmer.payout_instructions.hex(),
+                str(farmer.xch),
+                batch_id
+                ) for farmer in farmer_xch_records]
+            await cursor.executemany(
+                "INSERT into payouts (launcher_id, payout_instructions, xch, batch_id) VALUES(%s, %s, %s, %s)", data)
+            await connection.commit()
+            return batch_id
+
+    async def update_payment_status(self, payment_targets: List, is_confirmed: bool, confirmed_block: uint32=None):
+        async with self.pool() as (connection, cursor):
+            launcher_ids = [target["launcher_id"] for target in payment_targets if "launcher_id" in target]
+            batch_id = payment_targets[0].get("batch_id")
+            if batch_id:
+                await cursor.execute(
+                    "UPDATE payouts SET is_confirmed=%s, confirmed_block=%s WHERE batch_id=%s",
+                    (int(is_confirmed), str(confirmed_block), batch_id))
+            else:
+                pool_fee_ids = [target["pool_fee_id"] for target in payment_targets if "pool_fee_id" in target]
+                if pool_fee_ids:
+                    await cursor.execute(
+                        f'UPDATE pool_fee_payouts SET is_confirmed=%s, confirmed_block=%s WHERE id IN ({"%s," * (len(pool_fee_ids) - 1)}%s)',
+                        [int(is_confirmed), str(confirmed_block)] + pool_fee_ids)
+
+    async def confirm_partials(self, partials: List[PendingPartialRecord]):
+        partial_ids = [str(partial.id) for partial in partials]
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                f'UPDATE partials SET is_valid=1 WHERE id IN ({"%s," * (len(partial_ids) - 1)}%s)',
+                partial_ids)
+            await connection.commit()
+
+    async def invalidate_partials(self, partials: List[PendingPartialRecord]):
+        partial_ids = [str(partial.id) for partial in partials]
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                f'UPDATE partials SET is_valid=-1 WHERE id IN ({"%s," * (len(partial_ids) - 1)}%s)',
+                partial_ids)
+            await connection.commit()
+
+    async def update_farmer_points(self, farmer_to_points: Dict):
+        data = [(point, launcher_id) for launcher_id, point in farmer_to_points.items()]
+        await self.execute_multi(
+            "UPDATE farmers SET points=%s WHERE launcher_id=%s", data)
+
+    async def add_pending_point_partials(self, pending_partials):
+        """
+        TODO: Optimize for multiple connections.
+        """
+        data = []
+        for partial, points_received in pending_partials:
+          data.append((
+              partial.payload.launcher_id.hex(),
+              partial.payload.sp_hash.hex(),
+              partial.payload.proof_of_space.pool_contract_puzzle_hash.hex(),
+              partial.payload.proof_of_space.get_hash().hex(),
+              int(partial.payload.end_of_sub_slot),
+              str(points_received)
+          ))
+        async with self.pool() as (connection, cursor):
+            await cursor.executemany(
+                "INSERT into partials (timestamp_epoc, launcher_id, sp_hash, "
+                "pool_contract_puzzle_hash, proof_of_space_hash, end_of_sub_slot, points_received) "
+                "VALUES (UNIX_TIMESTAMP(), %s,%s,%s,%s,%s,%s)", data)
+            await connection.commit()
+
+    async def get_pending_point_partials(self, partial_confirmation_delay: int, last_index: int):
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                "SELECT id, launcher_id, sp_hash, pool_contract_puzzle_hash, proof_of_space_hash, "
+                "end_of_sub_slot, points_received FROM partials WHERE timestamp_epoc < (UNIX_TIMESTAMP() - %s) "
+                "AND is_valid=0 AND id > %s ORDER BY id ASC",
+                (partial_confirmation_delay, last_index)
+            )
+            rows = await cursor.fetchall()
+            partial_records = [
+                PendingPartialRecord(
+                    row[0],
+                    bytes.fromhex(row[1]),
+                    bytes.fromhex(row[2]),
+                    bytes.fromhex(row[3]),
+                    bytes.fromhex(row[4]),
+                    True if row[5] == 1 else False,
+                    row[6]
+                ) for row in rows]
+            if rows:
+                last_index = rows[-1][0]
+            return partial_records, last_index
+
+    async def get_farmer_partials(self, launcher_id: bytes32, count: int) -> List[Tuple[uint64, uint64]]:
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                "SELECT timestamp_epoc, points_received from partials WHERE launcher_id=%s ORDER BY "
+                "timestamp_epoc DESC LIMIT %s", (launcher_id.hex(), count),
+            )
+            rows = await cursor.fetchall()
+            ret: List[Tuple[uint64, uint64]] = [
+                (uint64(timestamp_epoc), uint64(points_received)) for timestamp_epoc, points_received in rows]
+            return ret
+
+    async def get_all_partials(self, partial_window_time_secs: int):
+        start_window_time = time.time() - partial_window_time_secs
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                "SELECT launcher_id, timestamp_epoc, points_received from partials "
+                "WHERE timestamp_epoc > %s AND is_valid=1 ORDER BY timestamp_epoc ASC",
+                (start_window_time)
+            )
+            rows = await cursor.fetchall()
+            partial_dict = dict((row[0], []) for row in rows)
+            for row in rows:
+                partial_dict[row[0]].append((row[1], row[2]))
+            return partial_dict
+
+    async def add_coin_to_be_collected(self, coin_record: CoinRecord):
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                "INSERT IGNORE INTO collected_coins (coin_hash, amount, confirmed_block) "
+                "values (%s,%s,%s)",
+                (coin_record.coin.get_hash().hex() , str(coin_record.coin.amount),
+                str(coin_record.confirmed_block_index)))
+            await connection.commit()
+
+    async def update_collected_coin(self, coin: Coin, is_confirmed: bool, launcher_id: bytes32):
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                "UPDATE collected_coins SET is_confirmed=%s, launcher_id=%s WHERE coin_hash=%s",
+                (int(is_confirmed), launcher_id.hex(), coin.get_hash().hex()))
+            await cursor.execute(
+                "UPDATE farmers SET block_found=block_found+1 WHERE launcher_id=%s", launcher_id.hex())
+            await connection.commit()
+
+    async def get_collected_coin(self):
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                "SELECT coin_hash, amount, confirmed_block, timestamp from collected_coins WHERE distributed "
+                "is NULL AND is_confirmed=1 LIMIT 1")
+            row = await cursor.fetchone()
+            if row:
+                return CollectedCoinRecord(bytes.fromhex(row[0]), uint64(row[1]), row[2], row[3])
+            return None
+
+    async def mark_coin_distributed(self, coin_record: CollectedCoinRecord):
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                "UPDATE collected_coins SET distributed=1 WHERE coin_hash=%s",
+                coin_record.coin_hash.hex())
+            await connection.commit()
+
+    async def add_pool_fee(self, xch: uint64):
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                "SELECT id from pool_fee_payouts WHERE is_confirmed != 1")
+            row = await cursor.fetchone()
+            if row:
+                await cursor.execute(
+                    "UPDATE pool_fee_payouts SET xch=xch+%s WHERE id=%s", (str(xch), row[0]))
+            else:
+                await cursor.execute(
+                    "INSERT into pool_fee_payouts (xch) VALUES (%s)", str(xch))
+            await connection.commit()
+
+    async def get_pool_fee_payment(self, pool_fee_payout_threshold: uint64):
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                "SELECT id, xch from pool_fee_payouts WHERE is_confirmed != 1 AND xch>%s",
+                str(pool_fee_payout_threshold))
+            row = await cursor.fetchone()
+            if row:
+                return uint64(row[1]), row[0]
+            return 0, None
+
+    async def get_pool_configs(self, timestamp: int=0) -> Dict:
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                "SELECT name, value FROM pool_configs WHERE "
+                "(hostname=%s OR hostname='global') AND UNIX_TIMESTAMP(timestamp) > %s",
+                (self.hostname, timestamp),
+            )
+            rows = await cursor.fetchall()
+            if rows:
+                return dict([(row[0], maybe_to_number(row[1])) for row in rows]), int(time.time())
+            return None, None
+
+    async def get_test_case_id(self, case_name: str) -> int:
+        """Creates or get current test case."""
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                "SELECT group_id FROM test_cases WHERE vm_name=%s AND case_name=%s AND is_complete is NULL",
+                (self.hostname, case_name))
+            row = await cursor.fetchone()
+            if row:
+              return int(row[0])
+            now = int(time.time())
+            return now
+
+    async def init_test_names(self, group_id: uint64, case_name: str, test_names: List[str]):
+        """Creates or get current test case."""
+        query = ("INSERT IGNORE INTO test_cases (vm_name, group_id, case_name, test_name) "
+                 "VALUES(%s, %s, %s, %s)")
+        data = [(self.hostname, str(group_id), case_name, name) for name in test_names]
+        async with self.pool() as (connection, cursor):
+            await cursor.executemany(query, data)
+            await connection.commit()
+
+    async def update_test_results(self, results: List[TestResultRecord]):
+        """Creates or get current test case."""
+        query = ("UPDATE test_cases SET message=%s, passes=passes+%s, fails=fails+%s, result=%s "
+                 "WHERE vm_name=%s AND group_id=%s AND case_name=%s AND test_name=%s")
+        data = [(
+            result.message or 'NULL',
+            int(result.result == 'pass'),
+            int(result.result == 'fail'),
+            result.result,
+            self.hostname,  # WHERE begins.
+            str(result.group_id),
+            result.case_name,
+            result.test_name
+            ) for result in results]
+        async with self.pool() as (connection, cursor):
+            await cursor.executemany(query, data)
+            await connection.commit()
+
+    async def add_stat_results(self, stats: List[StatResultRecord]):
+        """Creates or get current test case."""
+        query = ("INSERT INTO statistics (vm_name, case_name, stat_name,"
+                "timestamp_epoc, value, unit, count, type) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)")
+        data = [(
+            self.hostname,
+            stat.case_name,
+            stat.stat_name,
+            str(stat.timestamp),
+            str(stat.value),
+            stat.unit,
+            str(stat.count),
+            stat.type
+            ) for stat in stats]
+        async with self.pool() as (connection, cursor):
+            await cursor.executemany(query, data)
+            await connection.commit()
+
+    async def get_process_configs(self, timestamp: int) -> Tuple[VmConfig, int]:
+        """Creates or get current test case."""
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                "SELECT UNIX_TIMESTAMP(timestamp), name, setting, type, status "
+                "FROM process_configs WHERE vm_name=%s AND UNIX_TIMESTAMP(timestamp)>%s",
+                (self.hostname, timestamp))
+            rows = await cursor.fetchall()
+            if not rows:
+                return None, timestamp
+            timestamp = max(int(r[0]) for r in rows)
+            configs = OrderedDict()  # More predicatable process launch order.
+            for row in rows:
+                configs[row[1]] = (row[2], row[3], row[4])
+            return VmConfig(configs), timestamp
+
+    async def update_process_status(self, process_name: str, status: str, ip_address: str=None):
+        async with self.pool() as (connection, cursor):
+            # Don't allow |timestamp| to auto-update so we don't trigger new config event.
+            if ip_address:
+                await cursor.execute(
+                    "UPDATE process_configs SET status=%s, timestamp=timestamp, last_update=now(), "
+                    "ip_address=%s WHERE vm_name=%s AND name=%s",
+                    (status, ip_address, self.hostname, process_name))
+            else:
+                await cursor.execute(
+                    "UPDATE process_configs SET status=%s, timestamp=timestamp, last_update=now() WHERE "
+                    "vm_name=%s AND name=%s",
+                    (status, self.hostname, process_name))
+            await connection.commit()
+
+    async def get_rpc_client_ips(self, process_name:str, region: str) -> List[str]:
+        """Returns a list of rpc clients available for this machine."""
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                "SELECT ip_address FROM process_configs WHERE name=%s AND setting='start' "
+                "AND status!='stopped' AND (region=%s OR vm_name=%s)",
+                (process_name, region, self.hostname))
+            rows = await cursor.fetchall()
+            return set(r[0] for r in rows if r[0])
+
+    async def update_pool_data(self, name: str, value, type: str = "str"):
+        """Update abitrary data in pool_data table."""
+        name_to_info_cls = data_record.name_to_cls()
+        if name in name_to_info_cls:
+            value = value.to_json()
+            type = "json"
+        async with self.pool() as (connection, cursor):
+            await cursor.execute("UPDATE pool_data SET value=%s, type=%s WHERE name=%s",
+                                 (value, type, name))
+            await connection.commit()
+
+    async def get_pool_data(self, name: str):
+        """Get computed pool data."""
+        async with self.pool() as (connection, cursor):
+            await cursor.execute("SELECT value, type FROM pool_data WHERE name=%s", name)
+            row = await cursor.fetchone()
+            if row:
+                name_to_info_cls = data_record.name_to_cls()
+                if row[0] in name_to_info_cls:
+                    return name_to_info_cls[row[0]].from_json(row[1])
+                elif row[1] == "json":
+                    return json.loads(row[0])
+                return row[0]
+            return None
+
+    async def get_pool_info_data(self):
+        """Get last un-processed data index used to compute farmer statistics."""
+        # Pool data that gets updated in pool_service.py.
+        data_names = [
+            "Netspace", "PoolInfo", "TotalFarmedBlock", "Leaderboard", "GlobalInfo",
+            "block_farmed_day", "block_farmed_month", "farmer_online", "pool_point"
+        ]
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(f'SELECT name, value, type FROM pool_data WHERE name IN ({"%s," * (len(data_names) - 1)}%s)',
+                data_names)
+            rows = await cursor.fetchall()
+            results = {}
+            name_to_info_cls = data_record.name_to_cls()
+            for row in rows:
+                if row[0] in name_to_info_cls:
+                    results[row[0]] = name_to_info_cls[row[0]].from_json(row[1])
+                else:
+                  results[row[0]] = json.loads(row[1]) if row[2] == 'json' else row[1]
+            return results
+
+    async def save_pool_info_data(self, pool_data):
+        async with self.pool() as (connection, cursor):
+            # pool_data contain all data in pool_data table, here we only save pool info data.
+            name_to_info_cls = data_record.name_to_cls()
+            for name, value in pool_data.items():
+                if name in name_to_info_cls:
+                    value = value.to_json()
+                await cursor.execute(
+                    "UPDATE pool_data SET value=%s, type='json' WHERE name=%s", (value, name))
+            await connection.commit()
+
+    async def init_pool_info(self):
+        """Setup empty pool info json data in table if not exist."""
+        name_to_info_cls = data_record.name_to_cls()
+        async with self.pool() as (connection, cursor):
+            for name, info_cls in name_to_info_cls.items():
+                value = info_cls().to_json()
+                await cursor.execute(
+                    "INSERT IGNORE INTO pool_data (name, value, type) VALUES(%s, %s, 'json')",
+                    (name, value))
+            await connection.commit()
+
+    async def delete_stale_data(self) -> List[str]:
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                "DELETE FROM partials WHERE from_unixtime(timestamp_epoc) < now() - interval 3 DAY")
+            await connection.commit()
+            if cursor.rowcount:
+                logging.info("Cleared %s obsolete partial rows.", cursor.rowcount)
+            await cursor.execute(
+                "DELETE FROM statistics WHERE from_unixtime(timestamp_epoc) < now() - interval 14 DAY")
+            await connection.commit()
+            if cursor.rowcount:
+                logging.info("Cleared %s obsolete statistics rows.", cursor.rowcount)
+
+    async def get_all_farmer_data(self) -> Tuple[List[FarmerInfo], Dict]:
+        farmers = []
+        row_dict = {}
+        chunk_index = 0
+        chunk_size = 5000
+        while True:
+            async with self.pool(aiomysql.DictCursor) as (connection, cursor):
+                await cursor.execute(
+                    "SELECT * FROM farmers ORDER BY id LIMIT %s,%s", (chunk_index, chunk_size))  # TODO: verify if index is inclusive/exclusive.
+                rows = await cursor.fetchall()
+                if not rows:
+                    return farmers, row_dict,
+                for row in rows:
+                    farmer = FarmerInfo.from_json(row["statistics"])
+                    farmer.launcher_id = row["launcher_id"]
+                    farmer.points = int(row["points"])
+                    farmer.difficulty = int(row["difficulty"])
+                    farmer.is_pool_member = True if row["is_pool_member"] == 1 else False
+                    farmer.xch = uint64(row["xch"]) / (10 ** 12)
+                    farmer.discount = float(row["discount"])
+                    farmer.date = datetime_isoformat(row["timestamp"])
+                    farmer.total_paid_xch = uint64(row["total_paid_xch"]) / (10 ** 12)
+                    farmer.block_found = int(row["block_found"])
+                    farmer.alias = row["alias"]
+                    farmer.num_harvester = row["num_harvester"]
+                    farmers.append(farmer)
+                    row_dict[farmer.launcher_id] = row
+                chunk_index += chunk_size
+
+    async def save_farmer_data(self, farmer_infos: List[FarmerInfo]):
+        # Only farmed computed value is saved to |statistics| column in farmers table.
+        async with self.pool() as (connection, cursor):
+            for farmer in farmer_infos:
+                farmer_dict = farmer.to_dict()
+                statistics = {
+                    "block_rewards": farmer_dict["block_rewards"],
+                    "day_earning_xch": farmer_dict["day_earning_xch"],
+                    "share_percent": farmer_dict["share_percent"],
+                    "shares": farmer_dict["shares"],
+                    "partials": farmer_dict["partials"],
+                    "payouts": farmer_dict["payouts"],
+                    "plot_sizes": farmer_dict["plot_sizes"],
+                    "plot_size": farmer_dict["plot_size"],
+                }
+                await cursor.execute(
+                    "UPDATE farmers SET statistics=%s WHERE launcher_id=%s",
+                    (json.dumps(statistics), farmer.launcher_id))
+            await connection.commit()
+
+    async def get_recent_partials(self, last_timestamp):
+        """Get dict of farmer launcher id to partials.  Used to get farmer statistics."""
+        timestamp = last_timestamp - timedelta(minutes = 30)
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                "SELECT launcher_id, from_unixtime(timestamp_epoc), points_received, is_valid "
+                "from partials WHERE timestamp_epoc>%s ORDER BY id ASC", timestamp.timestamp()
+            )
+            rows = await cursor.fetchall()
+            result_dict = dict((row[0], []) for row in rows)
+            for row in rows:
+                result_dict[row[0]].append(
+                    FarmerInfo.Partial(datetime_isoformat(row[1]), row[2], row[3]))
+            if rows:
+                last_timestamp = rows[-1][1]
+            return result_dict, last_timestamp
+
+    async def get_recent_payouts(self, last_timestamp):
+        """Get dict of farmer launcher id to payouts.  Used to get farmer statistics."""
+        # Number of rows we query again for status change.
+        # Adjust base on compute_farmer_statistics.loop_interval_secs and time it takes to verify payouts.
+        timestamp = last_timestamp - timedelta(minutes = 10)
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                "SELECT launcher_id, timestamp, is_confirmed, coin_hash, confirmed_block, xch "
+                "FROM payouts WHERE timestamp>%s ORDER BY id ASC", timestamp)
+            rows = await cursor.fetchall()
+            result_dict = dict((row[0], []) for row in rows)
+            for row in rows:
+                status = "confirmed" if row[2] == 1 else "pending"
+                block = row[4] if row[2] == 1 else "pending"
+                coin_id = row[3] if row[3] else "pending"
+                time_now = row[1]
+                amount = uint64(row[5]) / (10 ** 12)
+                result_dict[row[0]].append(FarmerInfo.Payout(
+                    datetime_isoformat(row[1]), status, coin_id, block, 0, amount))
+            if rows:
+                last_timestamp = rows[-1][1]
+            return result_dict, last_timestamp
+
+    async def update_pool_summary(self):
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                "UPDATE pool_data SET value=(SELECT COUNT(*) FROM farmers WHERE is_pool_member=1) "
+                "WHERE name='farmer_online'")
+            await cursor.execute(
+                "UPDATE pool_data SET value=(SELECT COUNT(*) FROM collected_coins "
+                "WHERE timestamp > now() - interval 1 DAY) WHERE name='block_farmed_day'")
+            await cursor.execute(
+                "UPDATE pool_data SET value=(SELECT COUNT(*) FROM collected_coins "
+                "WHERE timestamp > now() - interval 30 DAY) WHERE name='block_farmed_month'")
+            await connection.commit()
+
+    async def get_recent_farmed_blocks(self):
+        """Fetches recent win blocks.
+
+        Used in front web-page to show recent win blocks.
+        """
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                "SELECT confirmed_block, coin_hash, launcher_id, is_confirmed, timestamp "
+                "FROM collected_coins ORDER BY timestamp DESC LIMIT 25")
+            rows = await cursor.fetchall()
+            farmed_blocks = []
+            for row in rows:
+                if row[3] == 1:
+                    block = PoolInfo.FarmedBlock(
+                        block=row[0],
+                        coin_hash=row[1],
+                        farmer_id=row[2],
+                        date=datetime_isoformat(row[4])
+                    )
+                else:
+                    block = PoolInfo.FarmedBlock(
+                        block="Pending",
+                        coin_hash="Pending",
+                        farmer_id="Pending",
+                        luck="Pending",
+                        date=datetime_isoformat(row[4]),
+                    )
+                farmed_blocks.append(block)
+            return farmed_blocks

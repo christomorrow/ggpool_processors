@@ -5,7 +5,7 @@ import unittest.mock
 import unittest
 import asyncio
 from unittest import IsolatedAsyncioTestCase
-from .mysql_store import MySqlPoolStore
+from .mysql_store import MysqlStore
 from . import mysql_store
 from .mysql_store_create import db_connection
 from contextlib import asynccontextmanager
@@ -32,8 +32,8 @@ class MysqlStoreStressTest(IsolatedAsyncioTestCase):
 
     async def setUpAsync(self):
         start_time = time.time()
-        self.store = MySqlPoolStore(db_name=mysql_store.DATABASE)
-        await self.store.connect(self.loop)
+        self.store = PoolStore()
+        await self.store.connect(self.loop, "chia_staging")
 
     async def _empty_testdata(self, table):
         async with self.store.pool() as (connection, cursor):

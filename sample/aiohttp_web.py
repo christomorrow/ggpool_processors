@@ -13,7 +13,7 @@ from enum import Enum
 import json
 import dataclasses
 
-from mysql_store_connection import MySqlStore
+from pool.store.mysql_store import MysqlStore
 
 
 class ResponseErrorCode(Enum):
@@ -33,13 +33,12 @@ class WebServer:
         # Load local static config.
         with open(os.getcwd() + "/sample_config.yaml") as f:
             self.config: Dict = yaml.safe_load(f)
-        self.store = MySqlStore(db_name='chia')
+        self.store = MysqlStore()
         self.host = self.config["server"]["server_host"]
         self.port = int(self.config["server"]["server_port"])
 
     async def start(self):
-      loop = asyncio.get_event_loop()
-      await self.store.connect(loop)
+      await self.store.connect(db_name="chia_staging")
       logging.info("Server started at: %s", self.host + ":" + str(self.port))
 
     async def stop(self):

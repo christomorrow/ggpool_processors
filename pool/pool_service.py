@@ -12,8 +12,14 @@ import os
 import ssl
 import time
 import traceback
-from typing import Dict, Callable, Optional
+from typing import Dict, Callable, Optional, List, Tuple
 import yaml
+from datetime import datetime, timedelta
+import string
+import statistics
+import json
+import pprint
+from dateutil import parser as dateutil_parser
 
 from chia.util.hash import std_hash
 from chia.consensus.default_constants import DEFAULT_CONSTANTS
@@ -22,12 +28,16 @@ from chia.util.json_util import obj_to_response
 from chia.util.ints import uint8, uint64, uint32
 from chia.util.default_root import DEFAULT_ROOT_PATH
 from chia.util.config import load_config
+from chia.util.misc import format_minutes, format_bytes
 
 from .node import Node
 from .wallet import Wallet
-from .util import error_response, allow_cors, RequestMetadata, ExitWatcher
+from .util import error_response, allow_cors, RequestMetadata, ExitWatcher, datetime_utcnow, StopWatch
 from .live_test_case import LiveTest, LiveStat, Level
 from . import pool
+from .tools import fetch_coin_price
+from .api_protocol import Leaderboard, FarmerInfo, PoolInfo, GlobalInfo
+from .store.data_record import StatisticTimestamps
 
 
 class PoolService(pool.Pool):
@@ -43,30 +53,31 @@ class PoolService(pool.Pool):
             self.pool_config["wallet_id"])
         await self.node.start()
         await self.wallet.start()
-        self.add_task(self.wallet_report_loop)
-        self.add_task(self.clean_database_loop)
-        self.add_task(self.computer_farmer_luck_loop)
+        #self.add_task(self.wallet_report_loop)
+        #self.add_task(self.clean_database_loop)
+        self.add_task(self.compute_farmer_statistics_loop)
+        self.add_task(self.compute_pool_info_loop)
         await self.test.passed()
         logging.info('PoolService started.')
 
     async def wallet_report_loop(self):
-        """Periodically report wallet account."""
+        """Periodically report wallet account balance."""
         await asyncio.sleep(15)  # Wait a little for wallet client to spin up.
-        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=900)  # Every 15 minutes.
+        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=900, first_run=True)  # Every 15 minutes.
         while not await exit_watcher.is_set():
             try:
-                await self.wallet.wait_for_wallet_sync(self.exit_event)
+                await self.wallet.wait_for_sync(self.exit_event)
                 response = await self.wallet.get_wallet_balance()
-                await self.store.update_pool_data('wallet_balance', json_data=response)
-                logging.info("Wallet balance:", response)
+                logging.info(response)
+                await self.store.update_pool_data("wallet_balance", json.dumps(response), type="json")
             except Exception as e:
                 error_msg = self.print_loop_error(e)
                 await self.test.failed(error_msg)
 
     async def clean_database_loop(self):
         """Periodically clean database."""
-        # TODO: switch first_run=False.
-        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=60*24, first_run=True) # Every day.
+        # TODO: Disable first run.
+        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=60*24, first_run=False)
         while not await exit_watcher.is_set():
             try:
                 await self.store.delete_stale_data()
@@ -74,17 +85,237 @@ class PoolService(pool.Pool):
                 error_msg = self.print_loop_error(e)
                 await self.test.failed(error_msg)
 
-    async def computer_farmer_luck_loop(self):
-        """Periodically computer farmer luck and update database."""
-        # TODO: switch first_run=False.
-        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=3600, first_run=True) # Every hour.
+    async def compute_pool_info_loop(self):
+        update_pool_summary_watch = StopWatch(900, first_run=True)  # 15 minutes.
+        # TODO: Disable first run.
+        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=60, first_run=True)
         while not await exit_watcher.is_set():
             try:
-                pass
+                await self.node.wait_for_sync(self.exit_event)
+
+                if update_pool_summary_watch.expired():
+                    await self.store.update_pool_summary()
+                pool_data = await self.store.get_pool_info_data()
+                self.global_netspace_byte = await self.node.get_netspace()
+                await self.compute_global_info(pool_data)
+                await self.compute_pool_info(pool_data)
+                await self.store.save_pool_info_data(pool_data)
             except Exception as e:
                 error_msg = self.print_loop_error(e)
                 await self.test.failed(error_msg)
 
+    async def compute_farmer_statistics_loop(self):
+        """Periodically compute farmer statistics."""
+        # TODO: Disable first run.
+        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=120, first_run=True)
+        timestamps = await self.store.get_pool_data("StatisticTimestamps")
+        if not timestamps:
+            days_ago = datetime.utcnow() - timedelta(days = 30)
+            timestamps = StatisticTimestamps(days_ago, days_ago)
+        while not await exit_watcher.is_set():
+            try:
+                farmers, farmer_row_dict = await self.store.get_all_farmer_data()
+                partials, timestamps.partial = await self.store.get_recent_partials(timestamps.partial)
+                payouts, timestamps.payout = await self.store.get_recent_payouts(timestamps.payout)
+                global_points = sum(f.points for f in farmers)
+
+                for farmer in farmers:
+                    self.compute_farmer_statistics(
+                        farmer,
+                        global_points,
+                        partials.get(farmer.launcher_id, []),
+                        payouts.get(farmer.launcher_id, []),
+                        farmer_row_dict[farmer.launcher_id])
+
+                await self.store.save_farmer_data(farmers)
+                await self.compute_pool_netspace(farmers)
+                await self.compute_leaderboard_info(farmers)
+                # Save where we left off.
+                await self.store.update_pool_data("StatisticTimestamps", timestamps)
+            except Exception as e:
+                error_msg = self.print_loop_error(e)
+                await self.test.failed(error_msg)
+
+    async def compute_pool_netspace(self, farmers: List[FarmerInfo]):
+        region = self.pool_config["region"].rstrip(string.digits)  # Strip ending integer (e.g. us1).
+        region_label = {
+            "us": "Americas",
+            "asia": "Asia",
+            "euro": "Europe"
+        }
+        total_tib = sum(f.plot_size for f in farmers)
+        netspace = PoolInfo.Netspace(
+            date=datetime_utcnow(),
+            size=total_tib,
+            region=region_label[region]
+        )
+        await self.store.update_pool_data("Netspace", netspace)
+
+    def compute_farmer_statistics(self, farmer, global_points, partials, payouts, row_dict):
+        farmer.share_percent = farmer.points / float(global_points) * 100
+
+        farmer.shares.append(FarmerInfo.Share(farmer.points, farmer.share_percent))
+        farmer.shares = farmer.shares[-50:]  # Keep last 50 shares.
+
+        partial_dates = set(p.date for p in partials)
+        farmer.partials = [p for p in farmer.partials if p.date not in partial_dates]
+        farmer.partials.extend(partials)
+        farmer.partials = farmer.partials[-50:]  # Keep 50 partials.
+
+        payout_dates = set(p.date for p in payouts)
+        farmer.payouts = [p for p in farmer.payouts if p.date not in payout_dates]
+        farmer.payouts.extend(payouts)
+        # TODO: Update payout.duration if duration = 0
+        # duration = int((row[1] - time_now).total_seconds()) if time_now else 0
+        farmer.payouts = farmer.payouts[-50:]  # Keep 50 payouts.
+
+        block_reward = FarmerInfo.BlockReward.from_json(row_dict["block_reward"])
+        if block_reward.block:
+            if farmer.block_rewards:
+                if block_reward.newer(farmer.block_rewards[-1]):
+                    farmer.block_rewards.append(block_reward)
+            else:
+                farmer.block_rewards.append(block_reward)
+            farmer.block_rewards = farmer.block_rewards[-50:]  # Keep 50 block rewards.
+
+        time_now = datetime.utcnow()  # TODO: Check whether we need UTC or datetime.now().
+        farmer.day_earning_xch = sum(
+            r.reward for r in farmer.block_rewards if within_24_hour(time_now, r.date))
+
+        if len(farmer.partials) < 2:
+            farmer.plot_size = 0
+        else:
+            time_period_secs = date_difference_seconds(
+                farmer.partials[0].date, farmer.partials[-1].date)
+            total_point = sum(p.point for p in farmer.partials)
+            farmer.plot_size = calculate_farmer_netspace(total_point, time_period_secs)
+        average = statistics.mean([p.size for p in farmer.plot_sizes]) if farmer.plot_sizes else farmer.plot_size
+        farmer.plot_sizes.append(FarmerInfo.PlotSize(datetime_utcnow(), farmer.plot_size, average))
+
+    async def compute_global_info(self, pool_data):
+        global_info = pool_data.get("GlobalInfo")
+        price_data = await fetch_coin_price.get()
+        if price_data:
+            xch_price = "%.2f" % float(price_data["XCH"]["quote"]["USD"]["price"])
+            last_updated = datetime_utcnow()
+            global_info.coin_prices.append(GlobalInfo.CoinPrice(last_updated, xch_price))
+            global_info.coin_prices = global_info.coin_prices[-50:]  # Keep 50 coin prices data.
+            global_info.btc_price = "%.2f" % float(price_data["BTC"]["quote"]["USD"]["price"])
+        global_info.global_netspace = format_bytes(self.global_netspace_byte)
+
+    async def compute_pool_info(self, pool_data):
+        pool_info = pool_data.get("PoolInfo")
+        pool_info.pool_point = pool_data.get("pool_point")
+
+        # Updated by update_pool_summary() with low frequency queries.
+        pool_info.farmer_online = pool_data.get("farmer_online")
+        pool_info.block_farmed_day = pool_data.get("block_farmed_day")
+        pool_info.block_farmed_month = pool_data.get("block_farmed_month")
+
+        total_farmed_block = pool_data.get("TotalFarmedBlock")
+        if total_farmed_block.block:
+            if pool_info.total_farmed_blocks:
+                if total_farmed_block.newer(pool_info.total_farmed_blocks[-1]):
+                    pool_info.total_farmed_blocks.append(total_farmed_block)
+            else:
+                pool_info.total_farmed_blocks.append(total_farmed_block)
+            pool_info.total_farmed_blocks = pool_info.total_farmed_blocks[-30:]  # Keep latest 30 days.
+
+        # We always get the latest data here for freqent fresh farmed block data.
+        pool_info.farmed_blocks = await self.store.get_recent_farmed_blocks()
+
+        netspace = pool_data.get("Netspace")
+        if netspace.size:
+            if pool_info.pool_netspaces:
+                if netspace.newer(pool_info.pool_netspaces[-1]):
+                    pool_info.pool_netspaces.append(netspace)
+            else:
+                pool_info.pool_netspaces.append(netspace)
+            pool_info.pool_netspaces = pool_info.pool_netspaces[-30:]  # Keep latest 30 days.
+
+            pool_info.estimate_win_time = calculate_time_to_win(
+                byte_to_tebibyte(self.global_netspace_byte), netspace.size)
+
+        # Number coin win divide by total pool space.
+        # TODO: Add this (may not be necessary).
+        #pool_info.coin_per_tib = pool_data.get("coin_per_tib")
+
+    async def compute_leaderboard_info(self, farmers: List[FarmerInfo]):
+        leaderboard = Leaderboard()
+        farmers.sort(key=lambda f: f.plot_size)
+        num_farmer = min(len(farmers), 100)  # List top 100.
+        for i in range(num_farmer):
+            farmer = farmers[i]
+            leaderboard.leaders.append(
+                Leaderboard.Leader(
+                    farmer.alias if farmer.alias else farmer.launcher_id,
+                    format_tebibyte(farmer.plot_size),
+                    farmer.points,
+                    farmer.date
+                )
+            )
+        await self.store.update_pool_data("Leaderboard", leaderboard)
+
+
+def within_24_hour(time_now, date_str):
+    # TODO: Verify this is correct.
+    past_date = dateutil_parser.parse(date_str)
+    difference = time_now - past_date
+    return difference.days == 0
+
+
+def date_difference_seconds(from_date: str, to_date: str):
+    # TODO: Verify this is correct.
+    difference = dateutil_parser.parse(to_date) - dateutil_parser.parse(from_date)
+    return difference.total_seconds()
+
+
+def calculate_time_to_win(global_netspace, netspace):
+    """global_netspace and netspace should be in the same units (tebibytes)."""
+    minutes = -1
+    SECONDS_PER_BLOCK = (24 * 3600) / 4608
+    proportion = netspace / global_netspace
+    if proportion == 0:
+        return "Unknown"
+    minutes = int((SECONDS_PER_BLOCK / 60) / proportion)
+    return format_minutes(minutes)
+
+
+def format_tebibyte(tebibyte: int) -> str:
+    if not isinstance(tebibyte, int) or tebibyte < 0:
+        return "Invalid"
+    LABELS = ("TiB", "PiB", "EiB", "ZiB", "YiB")
+    BASE = 1024
+    value = tebibyte / BASE
+    for label in LABELS:
+        value /= BASE
+        if value < BASE:
+            return f"{value:.2f} {label}"
+    return f"{value:.2f} {LABELS[-1]}"
+
+
+def byte_to_tebibyte(byte: int) -> int:
+    if not isinstance(byte, int) or byte < 0:
+        raise ValueError("Invalid value %s" % byte)
+    LABELS = ("MiB", "GiB", "TiB")
+    BASE = 1024
+    value = byte / BASE
+    for label in LABELS:
+        value /= BASE
+        if value < BASE:
+            return value
+    return value
+
+
+def calculate_farmer_netspace(points: int, time_period_secs: int) -> str:
+    # space = P / (L*T)
+    # L = Points per byte
+    # P = Total points found
+    # T = Time period in seconds
+    # 10 / 86400 = 0.0001157 points/second and devide by one plot size (106GiB)
+    point_per_byte = 0.0001157 / 106364865085
+    space_byte = points / (point_per_byte * time_period_secs)
+    return byte_to_tebibyte(int(space_byte))
 
 
 def main():

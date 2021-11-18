@@ -3,7 +3,7 @@ import time
 import unittest
 import asyncio
 from unittest import IsolatedAsyncioTestCase
-from .mysql_store import MySqlPoolStore
+from .mysql_store import MysqlStore
 from . import mysql_store
 from .mysql_store_create import db_connection
 from contextlib import asynccontextmanager
@@ -18,8 +18,8 @@ class MysqlStoreStressTest(IsolatedAsyncioTestCase):
 
     async def setUpAsync(self):
         start_time = time.time()
-        self.store = MySqlPoolStore(db_name=mysql_store.DATABASE)
-        await self.store.connect(self.loop)
+        self.store = MysqlStore(E)
+        await self.store.connect(db_name="chia_staging")
         print ("setUpAsync time:", time.time() - start_time)
 
     async def test_create_table(self):

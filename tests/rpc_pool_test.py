@@ -20,7 +20,7 @@ from chia.util.byte_types import hexstr_to_bytes
 from pool.rpc_pool import RpcPool
 from pool.node import Node
 from pool.store import mysql_store
-from pool.store.mysql_store import MySqlPoolStore
+from pool.store.pool_store import PoolStore
 
 
 test_launcher_id = "20708ff7c8b109080e0de56621361f2a3766ee5d2247e57fbbc1778cf4dc7173"
@@ -33,8 +33,8 @@ class RpcPoolTest(IsolatedAsyncioTestCase):
         self.loop.run_until_complete(self.setUpAsync())
 
     async def setUpAsync(self):
-        self.store = MySqlPoolStore(db_name=mysql_store.DATABASE)
-        await self.store.connect(self.loop)
+        self.store = PoolStore()
+        await self.store.connect(db_name="chia_staging")
         with open(os.getcwd() + "/config.yaml") as f:
             pool_config: Dict = yaml.safe_load(f)
         with open(os.getcwd() + "/test_config.yaml") as f:
