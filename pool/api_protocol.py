@@ -7,14 +7,14 @@ from dataclasses import dataclass, field
 from dataclasses_json import dataclass_json
 import json
 from datetime import datetime
+from dateutil import parser as dateutil_parser
 
 
 @dataclass_json
 @dataclass
 class BaseData:
     def newer(self, other):
-        format = "%Y-%m-%d %H:%M:%S"
-        return datetime.strptime(self.date, format) > datetime.strptime(other.date, format)
+        return dateutil_parser.parse(self.date) > dateutil_parser.parse(other.date)
 
 
 @dataclass_json
@@ -24,8 +24,8 @@ class GlobalInfo:
     @dataclass
     class CoinPrice(BaseData):
         """Price of coin (statistic page)."""
-        date: str  # Date
-        price: float  # Usd amount.
+        date: str = ""  # Date
+        price: float = ""  # Usd amount.
 
     global_netspace: float = 0  # Current netspace.
     coin_prices: List[CoinPrice] = field(default_factory=list)  # List of coin prices (XHC, BTC)
@@ -40,15 +40,15 @@ class PoolInfo:
     @dataclass
     class TotalFarmedBlock(BaseData):
         """Total block farmed in a day (statistic page)."""
-        date: str  # Date.
-        block: int  # Number of blocks.
+        date: str = ""  # Date.
+        block: int = 0  # Number of blocks.
 
     @dataclass
-    class Netspace:
+    class Netspace(BaseData):
         """Total pool netspace at |date| (statistic and frontpage)."""
-        date: str  # Datetime of netspace estimation.
-        size: float  #  Plot size (TiB/PiB)
-        region: str  # Americas/Asia/Europe
+        date: str = ""  # Datetime of netspace estimation.
+        size: float = 0  #  Plot size (TiB/PiB)
+        region: str = ""  # Americas/Asia/Europe
 
     @dataclass
     class FarmedBlock:
@@ -60,12 +60,13 @@ class PoolInfo:
         date: str = ""  # Datetime when block was found.
         amount: float = 1.75  # Always 1.75 XCH
 
-    pool_point: int  # Total points from all farmers during the pass x hour.
-    farmer_online: int  # Total number of farmers currently online.
-    estimate_win_time: int  # Estimate win time (seconds).
-    block_farmed_day: int  # Total block farmed by the pool in 24 hour.
-    block_farmed_month: int  # Total block farmed by the pool in 30 days.
-    coin_per_tib: float  # Estimate amount of XCH earned per TiB.
+    pool_point: int = 0  # Total points from all farmers during the pass x hour.
+    farmer_online: int = 0 # Total number of farmers currently online.
+    estimate_win_time: int = 0  # Estimate win time (seconds).
+    block_farmed_day: int = 0 # Total block farmed by the pool in 24 hour.
+    block_farmed_month: int = 0 # Total block farmed by the pool in 30 days.
+    coin_per_tib: float = 0 # Estimate amount of XCH earned per TiB.
+    pool_netspace: float = 0  # Pool's current netspace.
     total_farmed_blocks: List[TotalFarmedBlock] = field(default_factory=list)  # Total blocks found per day.
     pool_netspaces: List[Netspace] = field(default_factory=list)  # List of netspace over the past 30 days.
     farmed_blocks: List[FarmedBlock] = field(default_factory=list)  # List of recently farmed blocks.
@@ -78,10 +79,10 @@ class Leaderboard:
     @dataclass
     class Leader:
         """Used for leaderboard ranked in descending order."""
-        launcher_id: str  # Farmer or launcher_id.
-        size: float  # Currently owned space (Pib/Tib)
-        points: int  # Farmer's difficulty
-        joined: str  # TODO: Make EPOC TIME.  Time joined.
+        launcher_id: str = ""  # Farmer or launcher_id.
+        size: float = 0 # Currently owned space (Pib/Tib)
+        points: int = 0  # Farmer's points
+        joined: str = ""  # Datetime when user joined.
 
     leaders: List[Leader] = field(default_factory=list)
 
@@ -101,7 +102,7 @@ class FarmerInfo:
     class PlotSize:
         """Estimated farmer farm size."""
         date: str  # Datetime of plot size estimation.
-        size: float  #  Plot size (TiB/PiB)
+        size: float  #  Plot size (TiB)
         average: float  # Average plot size (TiB/PiB)
 
     @dataclass
@@ -130,7 +131,7 @@ class FarmerInfo:
     class Partial:
         """Reward to farmer for a block."""
         date: str  #  Block win datetime.
-        point: str  # Total farmer points earned from submitted this partial.
+        point: int  # Total farmer points earned from submitted this partial.
         valid: bool  # Whether this partial was valid or reverted.
 
     @dataclass
@@ -140,7 +141,7 @@ class FarmerInfo:
         status: str
         coin_id: str
         block: int  # Block number.
-        duration: int  # Minutes since last payout.
+        duration: int  # seconds since last payout.
         amount: float  # XCH payout amount that was sent to farmer's wallet.
 
     launcher_id: str = ""  # Unique farmer ID provided by farmer client.
@@ -157,6 +158,9 @@ class FarmerInfo:
     total_paid_xch: float = 0
     # Number of block this farmer found thus far.  Each block = 2 coins.
     block_found: int = 0
+
+    # Number of harvesters submitting partials.
+    num_harvester: int = 0  # TODO: Test and calculate this.
 
     # The following are calculated in pool_service.py.  These attributes are from
     # chia.farmers.statistics database json value.
@@ -176,11 +180,10 @@ class FarmerInfo:
     # List of payouts made to this farmer.
     payouts: List[Payout] = field(default_factory=list)
 
-    # TODO: Implement this.
     # List of last x hours plot estimated size.
     plot_sizes: List[PlotSize] = field(default_factory=list)
-    # Number of harvesters submitting partials.
-    num_harvester: int = 0  # TODO: Test and calculate this.
+
+    plot_size: float = 0  # Current user plot size in TiB.
 
 
 def name_to_cls():
@@ -189,5 +192,6 @@ def name_to_cls():
         "GlobalInfo": GlobalInfo,
         "PoolInfo": PoolInfo,
         "Leaderboard": Leaderboard,
-        "TotalFarmedBlock": PoolInfo.TotalFarmedBlock
+        "TotalFarmedBlock": PoolInfo.TotalFarmedBlock,
+        "Netspace": PoolInfo.Netspace
     }
