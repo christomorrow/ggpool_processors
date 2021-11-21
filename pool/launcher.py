@@ -181,6 +181,7 @@ class Launcher:
                         synced_percent = "%.1f%%" % ((progress_height / float(tip_height)) * 100)
                         await self.store.update_process_status("node", synced_percent)
             except aiohttp.client_exceptions.ClientConnectorError:
+                await self.store.update_process_status("node", "retrying")
                 logging.error("Launcher failed to connect to node.  Retrying...")
             except Exception as e:
                 error_stack = traceback.format_exc()
@@ -224,6 +225,7 @@ class Launcher:
                     await self.store.update_process_status("wallet", sync_status)
             except aiohttp.client_exceptions.ClientConnectorError:
                 logging.error("Launcher failed to connect to wallet.  Retrying...")
+                await self.store.update_process_status("wallet", "retrying")
             except Exception as e:
                 error_stack = traceback.format_exc()
                 logging.error(f"Unexpected error in monitor_system_resource_loop: {error_stack}")
@@ -267,7 +269,7 @@ class Launcher:
                 return
 
         # Gracefully stop process.
-        os.system("sudo pkill -15 -P " + str(process.pid))
+        os.system("pkill -15 -P " + str(process.pid))
         await process.wait()
         await self.store.update_process_status(process_name, "stopped")
 

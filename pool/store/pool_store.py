@@ -9,6 +9,7 @@ import os
 import logging
 import pprint
 from datetime import datetime, timedelta
+import gzip
 
 from blspy import G1Element
 from chia.pools.pool_wallet_info import PoolState
@@ -216,6 +217,7 @@ class PoolStore(MysqlStore):
                     (int(is_confirmed), str(confirmed_block), batch_id))
             else:
                 pool_fee_ids = [target["pool_fee_id"] for target in payment_targets if "pool_fee_id" in target]
+                logging.warning("UPDATE_PAYMENT_STATUS %s", pool_fee_ids)
                 if pool_fee_ids:
                     await cursor.execute(
                         f'UPDATE pool_fee_payouts SET is_confirmed=%s, confirmed_block=%s WHERE id IN ({"%s," * (len(pool_fee_ids) - 1)}%s)',
@@ -332,11 +334,12 @@ class PoolStore(MysqlStore):
     async def get_collected_coin(self):
         async with self.pool() as (connection, cursor):
             await cursor.execute(
-                "SELECT coin_hash, amount, confirmed_block, timestamp from collected_coins WHERE distributed "
-                "is NULL AND is_confirmed=1 LIMIT 1")
+                "SELECT coin_hash, amount, confirmed_block, timestamp from collected_coins WHERE "
+                "distributed is NULL AND is_confirmed=1 LIMIT 1")
             row = await cursor.fetchone()
             if row:
-                return CollectedCoinRecord(bytes.fromhex(row[0]), uint64(row[1]), row[2], row[3])
+                return CollectedCoinRecord(
+                    bytes.fromhex(row[0]), uint64(row[1]), row[2], datetime_isoformat(row[3]))
             return None
 
     async def mark_coin_distributed(self, coin_record: CollectedCoinRecord):
@@ -497,8 +500,8 @@ class PoolStore(MysqlStore):
             row = await cursor.fetchone()
             if row:
                 name_to_info_cls = data_record.name_to_cls()
-                if row[0] in name_to_info_cls:
-                    return name_to_info_cls[row[0]].from_json(row[1])
+                if name in name_to_info_cls:
+                    return name_to_info_cls[name].from_json(row[0])
                 elif row[1] == "json":
                     return json.loads(row[0])
                 return row[0]
@@ -567,12 +570,14 @@ class PoolStore(MysqlStore):
         while True:
             async with self.pool(aiomysql.DictCursor) as (connection, cursor):
                 await cursor.execute(
-                    "SELECT * FROM farmers ORDER BY id LIMIT %s,%s", (chunk_index, chunk_size))  # TODO: verify if index is inclusive/exclusive.
+                    "SELECT * FROM farmers ORDER BY id LIMIT %s,%s", (chunk_index, chunk_size))
                 rows = await cursor.fetchall()
                 if not rows:
                     return farmers, row_dict,
                 for row in rows:
-                    farmer = FarmerInfo.from_json(row["statistics"])
+                    statistics_json = (gzip.decompress(row["statistics"]).decode('utf-8')
+                                       if row["statistics"] else "{}")
+                    farmer = FarmerInfo.from_json(statistics_json)
                     farmer.launcher_id = row["launcher_id"]
                     farmer.points = int(row["points"])
                     farmer.difficulty = int(row["difficulty"])
@@ -603,9 +608,10 @@ class PoolStore(MysqlStore):
                     "plot_sizes": farmer_dict["plot_sizes"],
                     "plot_size": farmer_dict["plot_size"],
                 }
+                content = gzip.compress(json.dumps(statistics).encode('utf-8'), compresslevel=5)
                 await cursor.execute(
                     "UPDATE farmers SET statistics=%s WHERE launcher_id=%s",
-                    (json.dumps(statistics), farmer.launcher_id))
+                    (content, farmer.launcher_id))
             await connection.commit()
 
     async def get_recent_partials(self, last_timestamp):

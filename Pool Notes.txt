@@ -157,3 +157,29 @@ chia keys show --show-mnemonic-seed
 
 DELETE WALLET
 chia keys delete -f 316987200
+
+
+ERRORS TRACEKBACK:
+
+ERROR:root:Unexpected error in collect_pool_rewards_loop: {'error': 'Failed to include transaction f82d390d184aa0b87aa27d5346b20375cfb7db           71007dd76317b14ada63eea406, error ALREADY_INCLUDING_TRANSACTION', 'success': False} Traceback (most recent call last):
+  File "/home/ubuntu/ggpool_processors/pool/reward_processor.py", line 198, in collect_pool_rewards_loop
+    push_tx_response: Dict = await self.node.push_tx(spend_bundle)
+  File "/home/ubuntu/ggpool_processors/pool/node.py", line 354, in push_tx
+    return await rpc.client.push_tx(spend_bundle)
+  File "/home/ubuntu/ggpool_processors/venv/lib/python3.8/site-packages/chia/rpc/full_node_rpc_client.py", line 180, in push_tx
+    return await self.fetch("push_tx", {"spend_bundle": spend_bundle.to_json_dict()})
+  File "/home/ubuntu/ggpool_processors/venv/lib/python3.8/site-packages/chia/rpc/rpc_client.py", line 49, in fetch
+    raise ValueError(res_json)
+ValueError: {'error': 'Failed to include transaction f82d390d184aa0b87aa27d5346b20375cfb7db71007dd76317b14ada63eea406, error ALREADY_INCL           UDING_TRANSACTION', 'success': False}
+
+
+ERROR:root:Unexpected error in collect_pool_rewards_loop: {'error': 'Failed to include transaction d4183fbd6c336647c3e2dfdcce196c7e2f7e50450ea0988cc69e4aa672751d28, error INVALID_FEE_TOO_CLOSE_TO_ZERO', 'success': False} Traceback (most recent call last):
+  File "/home/ubuntu/ggpool_processors/pool/reward_processor.py", line 198, in collect_pool_rewards_loop
+    push_tx_response: Dict = await self.node.push_tx(spend_bundle)
+  File "/home/ubuntu/ggpool_processors/pool/node.py", line 354, in push_tx
+    return await rpc.client.push_tx(spend_bundle)
+  File "/home/ubuntu/ggpool_processors/venv/lib/python3.8/site-packages/chia/rpc/full_node_rpc_client.py", line 180, in push_tx
+    return await self.fetch("push_tx", {"spend_bundle": spend_bundle.to_json_dict()})
+  File "/home/ubuntu/ggpool_processors/venv/lib/python3.8/site-packages/chia/rpc/rpc_client.py", line 49, in fetch
+    raise ValueError(res_json)
+ValueError: {'error': 'Failed to include transaction d4183fbd6c336647c3e2dfdcce196c7e2f7e50450ea0988cc69e4aa672751d28, error INVALID_FEE_TOO_CLOSE_TO_ZERO', 'success': False}

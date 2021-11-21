@@ -71,6 +71,8 @@ class PaymentProcessor(pool.Pool):
         Save the transactions that we should make to `amount_to_distribute`.
         """
         exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=30)
+        await self.node.wait_for_sync(self.exit_event)
+
         while not await exit_watcher.is_set():
             try:
                 # We wait for sync so there's no bottleneck making payments.

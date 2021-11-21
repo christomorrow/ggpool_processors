@@ -53,10 +53,11 @@ class PoolService(pool.Pool):
             self.pool_config["wallet_id"])
         await self.node.start()
         await self.wallet.start()
-        #self.add_task(self.wallet_report_loop)
-        #self.add_task(self.clean_database_loop)
+        self.add_task(self.wallet_report_loop)
         self.add_task(self.compute_farmer_statistics_loop)
         self.add_task(self.compute_pool_info_loop)
+
+        self.add_task(self.clean_database_loop)
         await self.test.passed()
         logging.info('PoolService started.')
 
@@ -92,12 +93,14 @@ class PoolService(pool.Pool):
         while not await exit_watcher.is_set():
             try:
                 await self.node.wait_for_sync(self.exit_event)
+                self.global_netspace_byte = await self.node.get_netspace()
+                pool_data = await self.store.get_pool_info_data()
 
+                # Infrequent tasks.
                 if update_pool_summary_watch.expired():
                     await self.store.update_pool_summary()
-                pool_data = await self.store.get_pool_info_data()
-                self.global_netspace_byte = await self.node.get_netspace()
-                await self.compute_global_info(pool_data)
+                    await self.compute_global_info(pool_data)
+
                 await self.compute_pool_info(pool_data)
                 await self.store.save_pool_info_data(pool_data)
             except Exception as e:
@@ -117,7 +120,7 @@ class PoolService(pool.Pool):
                 farmers, farmer_row_dict = await self.store.get_all_farmer_data()
                 partials, timestamps.partial = await self.store.get_recent_partials(timestamps.partial)
                 payouts, timestamps.payout = await self.store.get_recent_payouts(timestamps.payout)
-                global_points = sum(f.points for f in farmers)
+                global_points = max(sum(f.points for f in farmers), 1)
 
                 for farmer in farmers:
                     self.compute_farmer_statistics(
@@ -152,7 +155,7 @@ class PoolService(pool.Pool):
         await self.store.update_pool_data("Netspace", netspace)
 
     def compute_farmer_statistics(self, farmer, global_points, partials, payouts, row_dict):
-        farmer.share_percent = farmer.points / float(global_points) * 100
+        farmer.share_percent = (farmer.points / float(global_points)) * 100
 
         farmer.shares.append(FarmerInfo.Share(farmer.points, farmer.share_percent))
         farmer.shares = farmer.shares[-50:]  # Keep last 50 shares.
@@ -178,19 +181,22 @@ class PoolService(pool.Pool):
                 farmer.block_rewards.append(block_reward)
             farmer.block_rewards = farmer.block_rewards[-50:]  # Keep 50 block rewards.
 
-        time_now = datetime.utcnow()  # TODO: Check whether we need UTC or datetime.now().
+        time_now = datetime_utcnow()  # TODO: Check whether we need UTC or datetime.now().
         farmer.day_earning_xch = sum(
             r.reward for r in farmer.block_rewards if within_24_hour(time_now, r.date))
 
         if len(farmer.partials) < 2:
             farmer.plot_size = 0
         else:
-            time_period_secs = date_difference_seconds(
-                farmer.partials[0].date, farmer.partials[-1].date)
+            # Edge cases or simulation run where two partials has the same timestamp.
+            time_period_secs = max(date_difference_seconds(
+                farmer.partials[0].date, farmer.partials[-1].date), 1)
             total_point = sum(p.point for p in farmer.partials)
             farmer.plot_size = calculate_farmer_netspace(total_point, time_period_secs)
-        average = statistics.mean([p.size for p in farmer.plot_sizes]) if farmer.plot_sizes else farmer.plot_size
+        average = statistics.mean(
+            [p.size for p in farmer.plot_sizes]) if farmer.plot_sizes else farmer.plot_size
         farmer.plot_sizes.append(FarmerInfo.PlotSize(datetime_utcnow(), farmer.plot_size, average))
+        farmer.plot_sizes = farmer.plot_sizes[-50:]  # 50 * 2 minute poll interval = 100 minutes span.
 
     async def compute_global_info(self, pool_data):
         global_info = pool_data.get("GlobalInfo")
@@ -257,10 +263,9 @@ class PoolService(pool.Pool):
         await self.store.update_pool_data("Leaderboard", leaderboard)
 
 
-def within_24_hour(time_now, date_str):
+def within_24_hour(date_now, date_str):
     # TODO: Verify this is correct.
-    past_date = dateutil_parser.parse(date_str)
-    difference = time_now - past_date
+    difference = dateutil_parser.parse(date_now) - dateutil_parser.parse(date_str)
     return difference.days == 0
 
 

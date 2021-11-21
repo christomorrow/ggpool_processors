@@ -5,6 +5,8 @@ from dataclasses_json import dataclass_json
 from typing import List
 import pprint
 
+from pool.util import update_json_file
+
 
 @dataclass_json
 @dataclass
@@ -26,9 +28,7 @@ class CirclePlus:
 class WorkspaceTest(unittest.TestCase):
 
     def test_class(self):
-        circle_plus = CirclePlus()
-        circle_plus.circles.append(Circle())
-        print("TYPE", circle_plus.__annotations__)
+        update_json_file("test.json", {"hello": "one"}, is_update=False)
 
 
 if __name__ == "__main__":

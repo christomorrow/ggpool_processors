@@ -107,11 +107,11 @@ def update_json_file(filename, obj, is_update):
     base_dir = os.path.join(base_dir, 'out')
     file_path = os.path.join(base_dir, filename)
     make_dirs(base_dir)
-    with open(file_path, "a+") as fp:
-        try:
-            data = json.load(f)
-        except Exception:
-            data = {} if is_update else []
+    try:
+        with open(file_path) as fp:
+                data = json.load(fp)
+    except Exception:
+        data = {} if is_update else []
     if is_update:
         data.update(obj)
     else:
@@ -400,7 +400,7 @@ def _log_task_exception(task: asyncio.Task) -> None:
 
 def datetime_isoformat(datetime_value):
     if isinstance(datetime_value, datetime.datetime):
-        datetime_value = datetime_value.strftime("%Y-%m-%d %H:%M:%S")
+        return datetime_value.replace(tzinfo=datetime.timezone.utc).isoformat()
     return datetime.datetime.strptime(
         datetime_value, "%Y-%m-%d %H:%M:%S").replace(tzinfo=datetime.timezone.utc).isoformat()
 

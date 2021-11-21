@@ -33,6 +33,7 @@ from chia.util.lru_cache import LRUCache
 from chia.util.chia_logging import initialize_logging
 from chia.wallet.transaction_record import TransactionRecord
 from chia.pools.pool_puzzles import get_most_recent_singleton_coin_from_coin_spend
+from chia.types.spend_bundle import SpendBundle
 
 from .record import FarmerRecord, PendingPartialRecord, FarmerPointRecord
 from .util import error_dict, RequestMetadata, update_json_file, ExitWatcher
@@ -184,12 +185,6 @@ class RewardProcessor(pool.Pool):
                             self.constants.GENESIS_CHALLENGE,
                         )
 
-                        # Enable for collecting coin data for each farmer (for simulation only).
-                        #sample_spend_bundle = {
-                        #    "spend_bundle": spend_bundle.to_json_dict()
-                        #}
-                        #update_json_file("sample_spend_bundle.json", sample_spend_bundle, is_update=False)
-
                         if spend_bundle is None:
                             continue
 
@@ -200,6 +195,10 @@ class RewardProcessor(pool.Pool):
                                     await self.store.update_collected_coin(coin_spend.coin, True, rec.launcher_id)
                                     logging.debug(f"Collected coin: {coin_spend}")
                                     coin_collected += 1
+
+                                    # Enable for collecting coin data for each farmer (for simulation only).
+                                    #self.collect_test_coin(rec, spend_bundle)
+
                                 else:
                                     logging.debug(f"Collected coin (not tracked): {coin_spend}")
                             await self.test.passed()
@@ -234,6 +233,14 @@ class RewardProcessor(pool.Pool):
             except Exception as e:
                 error_msg = self.print_loop_error(e)
                 await self.test.failed(error_msg)
+
+    def collect_test_coin(self, farmer: FarmerRecord, spend_bundle: SpendBundle):
+        sample_spend_bundle = {
+            "p2_singleton_puzzle_hash": rec.p2_singleton_puzzle_hash.hex(),
+            "spend_bundle": spend_bundle.to_json_dict(),
+            "available": ""
+        }
+        update_json_file("test_coins.json", sample_spend_bundle, is_update=False)
 
 
 def main():

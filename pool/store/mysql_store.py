@@ -18,7 +18,7 @@ HOST = "ls-24617b01bb80bdae0035c6191c50c1811c7d04b1.ce5uedqhqlam.us-west-2.rds.a
 ENCRYPTED_KEY = (b"gAAAAABhfPOa1NieJip1etkBQ2OhP1tTTosfMeGEUldayW3BkTSJSM37ZB4kR_zG7dmvck7Bx-"
                  b"THp9AnHuNvMOKzanh3VlDxaNWwK_T-2RV5ybIXnsyhZlWCeDrrE6DS8hbZVhCmzwuI")
 KEY_FILEPATH = os.path.expanduser("~/.ssh/db_key")
-MIN_CONNECTION = 6
+MIN_CONNECTION = 3
 OPTIMAL_UPDATE_SIZE = 500  # Optimal number of queries per connection 4GB ram.
 
 
@@ -41,7 +41,7 @@ class MysqlStore:
         self.db_pool = await aiomysql.create_pool(host=HOST, port=3306,
                                                   user=USER, password=pass_wd,
                                                   db=db_name, loop=loop,
-                                                  minsize=MIN_CONNECTION, maxsize=30,
+                                                  minsize=MIN_CONNECTION, maxsize=2*MIN_CONNECTION,
                                                   autocommit=True,
                                                   pool_recycle=360,
                                                   ssl=ctx)

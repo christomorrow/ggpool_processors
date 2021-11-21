@@ -388,7 +388,7 @@ class PoolServer(Pool):
         start_time = time.time()
         request = await request_obj.json()
         partial: PostPartialRequest = PostPartialRequest.from_json_dict(request)
-        if too_soon('post_partial/launcher_id', partial.payload.launcher_id, 4, 6):
+        if too_soon('post_partial/launcher_id', partial.payload.launcher_id, 6, 8):
           return error_response(PoolErrorCode.REQUEST_FAILED, f"Too many /post_partial request.")
 
         authentication_token_error = util.check_authentication_token(
@@ -645,11 +645,7 @@ class PoolServer(Pool):
             partial.payload.sp_hash, partial.payload.end_of_sub_slot)
 
         # Uncomment this to collect partial request data.
-        test_partials = {
-            "cc_vdf_challenge": response.get("signage_point").cc_vdf.challenge.hex(),
-            "partial": partial.to_json_dict()
-        }
-        update_json_file("sample_partials.json", test_partials, is_update=False)
+        #self.collect_test_partial(response, partial)
 
         await self.stat.add('process_partial.get_recent_signage_point_or_eos', start_time)
         if response is None or response["reverted"]:
@@ -734,6 +730,15 @@ class PoolServer(Pool):
 
         await self.test.passed()
         return PostPartialResponse(current_difficulty).to_json_dict()
+
+    def collect_test_partial(self, response, partial):
+        test_partials = {
+            "cc_vdf_challenge": response.get("signage_point").cc_vdf.challenge.hex(),
+            "available": "",
+            "partial": partial.to_json_dict()
+        }
+        update_json_file("test_partials.json", test_partials, is_update=False)
+
 
 
 async def start_pool_server():

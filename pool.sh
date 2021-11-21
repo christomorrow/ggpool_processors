@@ -74,7 +74,7 @@ function run_program {
         fi
         while _is_py_process_running "$bin_name";
         do
-            echo "Waiting for process to exit..." && sleep 1
+            echo "Waiting for process to exit..." && sleep 3
         done
         return
     elif [ "$arg" == "restart" ]; then
@@ -83,7 +83,7 @@ function run_program {
         fi
         while _is_py_process_running "$bin_name";
         do
-            echo "Waiting for process to exit..." && sleep 1
+            echo "Waiting for process to exit..." && sleep 3
         done
     else
        echo "Uknown args." && exit
@@ -150,7 +150,7 @@ function launcher {
         fi
         while _is_py_process_running "$bin_name";
         do
-            echo "Waiting for process to exit..." && sleep 1
+            echo "Waiting for process to exit..." && sleep 3
         done
         return
       elif [ "$arg" == "kill" ]; then
@@ -159,7 +159,7 @@ function launcher {
           fi
           while _is_py_process_running "$bin_name";
           do
-              echo "Waiting for process to exit..." && sleep 1
+              echo "Waiting for process to exit..." && sleep 3
           done
           return
       fi

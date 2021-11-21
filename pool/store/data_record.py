@@ -2,7 +2,7 @@ from typing import List
 from dataclasses import dataclass, field
 from dataclasses_json import dataclass_json
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from dateutil import parser as dateutil_parser
 
 from .. import api_protocol
@@ -11,8 +11,8 @@ from .. import api_protocol
 @dataclass_json
 @dataclass
 class StatisticTimestamps:
-    partial: datetime
-    payout: datetime
+    partial: datetime = datetime.utcnow() - timedelta(days = 30)
+    payout: datetime = datetime.utcnow() - timedelta(days = 30)
 
 
 def name_to_cls():
