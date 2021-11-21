@@ -105,9 +105,11 @@ def post_partial(iteration):
 def create_win_block():
     sample_coin_path = os.getcwd() + "/tests/data/test_coins.json"
     coin_id = None
+    used_coin_count = 0
     with open(sample_coin_path) as fp:
         data = json.load(fp)
         for row in data:
+            used_coin_count += 1
             if row["available"] == "":
                 row["available"] = "available"
                 coin_id = row["spend_bundle"]["coin_solutions"][0]["coin"]["parent_coin_info"]
@@ -116,7 +118,7 @@ def create_win_block():
         with open(sample_coin_path, "w+") as fp:
             json.dump(data, fp, ensure_ascii=False, indent=2, sort_keys=True)
         logging.info("Note: there should be coin available in pool's wallet to distribute.")
-        logging.info('Created 1 coin. %s/%s used.', len(data), coin_id)
+        logging.info('Created 1 coin. %s/%s used.', used_coin_count, len(data))
     else:
         logging.info("No coin available.")
 

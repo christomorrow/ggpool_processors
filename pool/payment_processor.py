@@ -105,7 +105,7 @@ class PaymentProcessor(pool.Pool):
                     farmer_xch_records: List[FarmerXchRecord
                     ] = await self.store.get_farmer_xch_and_payout_instructions(self.payout_threshold)
                     if farmer_xch_records:
-                        logging.info("Starting to create payment.")
+                        logging.info("Starting to create payment for %s farmers.", len(farmer_xch_records))
                         batch_size = self.max_additions_per_transaction
                         for i in range(0, len(farmer_xch_records), batch_size):
                             # It's ok to clear them out now, we will track payment in |payouts| table.
@@ -139,7 +139,7 @@ class PaymentProcessor(pool.Pool):
                     continue
                 await self.wallet.wait_for_sync(self.exit_event)
                 payment_targets = self.pending_payments.get_nowait()
-                logging.info(f"Submitting a payment: {payment_targets}")
+                logging.info("Submitting %s payments:", len(payment_targets))
 
                 try:
                     start_time = self.stat.start_time()
@@ -163,16 +163,16 @@ class PaymentProcessor(pool.Pool):
                     start_time = self.stat.start_time()
                     transaction = await self.wallet.get_transaction(transaction.name)
                     peak_height = await self.node.get_peak_height()
-                    logging.info(f"Waiting for transaction to obtain {self.confirmation_security_threshold} confirmations")
+                    logging.debug(f"Waiting for transaction to obtain {self.confirmation_security_threshold} confirmations")
                     if not transaction.confirmed:
-                        logging.info(f"Not confirmed. In mempool? {transaction.is_in_mempool()}")
+                        logging.debug(f"Not confirmed. In mempool? {transaction.is_in_mempool()}")
                     else:
-                        logging.info(f"Confirmations: {peak_height - transaction.confirmed_at_height}")
+                        logging.debug(f"Confirmations: {peak_height - transaction.confirmed_at_height}")
                     await self.stat.add("submit_payment_loop.get_transaction", start_time, count=len(payment_targets))
                     await asyncio.sleep(10)
 
                 await self.store.update_payment_status(payment_targets, True, transaction.confirmed_at_height)
-                logging.info(f"Successfully confirmed payments {payment_targets}")
+                logging.info("Successfully confirmed %s payments.", len(payment_targets))
                 await self.test.passed()
 
             except Exception as e:
