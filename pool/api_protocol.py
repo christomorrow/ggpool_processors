@@ -121,7 +121,7 @@ class FarmerInfo:
         fee: float = 0  # Applied fee for this reward.
 
     @dataclass
-    class FoundBlock:
+    class FoundBlock(BaseData):
         """Block found by farmer."""
         block: int = 0  # Block number.
         date: str = ""  #  Block win datetime.
