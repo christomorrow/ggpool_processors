@@ -123,9 +123,9 @@ class FarmerInfo:
     @dataclass
     class FoundBlock:
         """Block found by farmer."""
-        block: int  # Block number.
-        date: str  #  Block win datetime.
-        hash: str  #  Block hash.
+        block: int = 0  # Block number.
+        date: str = ""  #  Block win datetime.
+        hash: str = ""  # Block hash.
 
     @dataclass
     class Partial:
@@ -157,7 +157,7 @@ class FarmerInfo:
     #  Sum of all paid to farm thus far.
     total_paid_xch: float = 0
     # Number of block this farmer found thus far.  Each block = 2 coins.
-    block_found: int = 0
+    num_found_block: int = 0
 
     # Number of harvesters submitting partials.
     num_harvester: int = 0  # TODO: Test and calculate this.
