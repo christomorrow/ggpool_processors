@@ -121,7 +121,7 @@ class FarmerInfo:
         fee: float = 0  # Applied fee for this reward.
 
     @dataclass
-    class BlockFound:
+    class FoundBlock:
         """Block found by farmer."""
         block: int  # Block number.
         date: str  #  Block win datetime.
@@ -186,7 +186,7 @@ class FarmerInfo:
     plot_size: float = 0  # Current user plot size in TiB.
 
     # List of block found by farmer.
-    block_founds: List[BlockFound] = field(default_factory=list)
+    found_blocks: List[FoundBlock] = field(default_factory=list)
 
 
 def name_to_cls():
