@@ -93,8 +93,8 @@ class FarmerInfo:
     """A snapshot of the farmer's info."""
 
     @dataclass
-    class Fees:
-        """A payout record to this farmer."""
+    class Fee:
+        """Fee discount."""
         rank: float  # Discount base on rank.  Up to 15%.
         tenure: float  # Discount based on how long farmer is with the pool.  Up to 10%
 
@@ -187,6 +187,9 @@ class FarmerInfo:
 
     # List of block found by farmer.
     found_blocks: List[FoundBlock] = field(default_factory=list)
+
+    # Holds fee discounts.  Use this to derive actual fee from base fee of 1%.
+    fee: Fee = None
 
 
 def name_to_cls():
