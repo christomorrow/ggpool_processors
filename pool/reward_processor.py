@@ -145,21 +145,21 @@ class RewardProcessor(pool.Pool):
                 # For each singleton, create, submit, and save a claim transaction.
                 claimable_amounts = 0
                 not_claimable_amounts = 0
-                for rec in farmer_records:
-                    if rec.is_pool_member:
-                        claimable_amounts += ph_to_amounts[rec.p2_singleton_puzzle_hash]
+                for farmer in farmer_records:
+                    if farmer.is_pool_member:
+                        claimable_amounts += ph_to_amounts[farmer.p2_singleton_puzzle_hash]
                     else:
-                        not_claimable_amounts += ph_to_amounts[rec.p2_singleton_puzzle_hash]
+                        not_claimable_amounts += ph_to_amounts[farmer.p2_singleton_puzzle_hash]
 
                 if len(coin_records) > 0:
                     logging.info(f"Claimable amount: {claimable_amounts / (10**12)}")
                     logging.info(f"Not claimable amount: {not_claimable_amounts / (10**12)}")
                     logging.info(f"Not buried amounts: {not_buried_amounts / (10**12)}")
 
-                for rec in farmer_records:
-                    if rec.is_pool_member:
+                for farmer in farmer_records:
+                    if farmer.is_pool_member:
                         singleton_tip: Optional[Coin] = get_most_recent_singleton_coin_from_coin_spend(
-                            rec.singleton_tip
+                            farmer.singleton_tip
                         )
                         if singleton_tip is None:
                             continue
@@ -180,8 +180,8 @@ class RewardProcessor(pool.Pool):
                             continue
 
                         spend_bundle = await self.node.create_absorb_transaction(
-                            rec,
-                            ph_to_coins[rec.p2_singleton_puzzle_hash],
+                            farmer,
+                            ph_to_coins[farmer.p2_singleton_puzzle_hash],
                             self.constants.GENESIS_CHALLENGE,
                         )
 
@@ -192,12 +192,14 @@ class RewardProcessor(pool.Pool):
                         if push_tx_response["status"] == "SUCCESS":
                             for coin_spend in spend_bundle.coin_spends:
                                 if coin_spend.coin.amount == self.pool_coin_portion_to_collect:
-                                    await self.store.update_collected_coin(coin_spend.coin, True, rec.launcher_id)
+                                    await self.store.update_collected_coin(
+                                        coin_spend.coin, True, farmer.launcher_id,
+                                        singleton_coin_record.confirmed_block_index)
                                     logging.debug(f"Collected coin: {coin_spend}")
                                     coin_collected += 1
 
                                     # Enable for collecting coin data for each farmer (for simulation only).
-                                    #self.collect_test_coin(rec, spend_bundle)
+                                    #self.collect_test_coin(farmer, spend_bundle)
 
                                 else:
                                     logging.debug(f"Collected coin (not tracked): {coin_spend}")
@@ -236,7 +238,7 @@ class RewardProcessor(pool.Pool):
 
     def collect_test_coin(self, farmer: FarmerRecord, spend_bundle: SpendBundle):
         sample_spend_bundle = {
-            "p2_singleton_puzzle_hash": rec.p2_singleton_puzzle_hash.hex(),
+            "p2_singleton_puzzle_hash": farmer.p2_singleton_puzzle_hash.hex(),
             "spend_bundle": spend_bundle.to_json_dict(),
             "available": ""
         }

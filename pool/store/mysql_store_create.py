@@ -70,11 +70,12 @@ async def create_table(loop, clear_table, db_name):
                 # (Reset when farmer leave/rejoin).
                 "timestamp_update DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,"
                 "total_paid_xch bigint DEFAULT 0,"
-                "block_found int DEFAULT 0,"
+                "num_found_block int DEFAULT 0,"
                 "alias VARCHAR(100),"
                 "num_harvester int DEFAULT 0,"
                 "block_reward JSON DEFAULT ('{}'),"
-                "statistics BLOB"
+                "statistics BLOB,"
+                "found_block JSON DEFAULT ('{}')"
                 ")"
             )
         )

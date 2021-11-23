@@ -13,7 +13,7 @@ from pool.util import update_json_file
 class Circle(object):
     total_paid_xch: float = 1
     # Number of block this farmer found thus far.  Each block = 2 coins.
-    block_found: int = 2
+    found_block: int = 2
 
 
 @dataclass_json

@@ -22,7 +22,7 @@ from chia.types.coin_record import CoinRecord
 from ..record import (
     FarmerRecord, PendingPartialRecord, CollectedCoinRecord, FarmerPointRecord,
     FarmerXchRecord, TestResultRecord, StatResultRecord, VmConfig)
-from ..util import maybe_to_number, datetime_isoformat
+from ..util import maybe_to_number, datetime_isoformat, datetime_utcnow
 from ..api_protocol import FarmerInfo, PoolInfo
 from .. import api_protocol
 from .mysql_store import MysqlStore
@@ -322,13 +322,17 @@ class PoolStore(MysqlStore):
                 str(coin_record.confirmed_block_index)))
             await connection.commit()
 
-    async def update_collected_coin(self, coin: Coin, is_confirmed: bool, launcher_id: bytes32):
+    async def update_collected_coin(self, coin: Coin, is_confirmed: bool, launcher_id: bytes32,
+                                    block_index: uint32):
         async with self.pool() as (connection, cursor):
             await cursor.execute(
                 "UPDATE collected_coins SET is_confirmed=%s, launcher_id=%s WHERE coin_hash=%s",
                 (int(is_confirmed), launcher_id.hex(), coin.get_hash().hex()))
+
+            found_block = FarmerInfo.FoundBlock(block_index, datetime_utcnow(), coin.get_hash().hex())
             await cursor.execute(
-                "UPDATE farmers SET block_found=block_found+1 WHERE launcher_id=%s", launcher_id.hex())
+                "UPDATE farmers SET num_found_block=num_found_block+1, found_block=%s "
+                "WHERE launcher_id=%s", (found_block.to_json(), launcher_id.hex()))
             await connection.commit()
 
     async def get_collected_coin(self):
@@ -586,7 +590,7 @@ class PoolStore(MysqlStore):
                     farmer.discount = float(row["discount"])
                     farmer.date = datetime_isoformat(row["timestamp"])
                     farmer.total_paid_xch = uint64(row["total_paid_xch"]) / (10 ** 12)
-                    farmer.block_found = int(row["block_found"])
+                    farmer.num_found_block = int(row["num_found_block"])
                     farmer.alias = row["alias"]
                     farmer.num_harvester = row["num_harvester"]
                     farmers.append(farmer)
@@ -607,6 +611,7 @@ class PoolStore(MysqlStore):
                     "payouts": farmer_dict["payouts"],
                     "plot_sizes": farmer_dict["plot_sizes"],
                     "plot_size": farmer_dict["plot_size"],
+                    "found_blocks": farmer_dict["found_blocks"]
                 }
                 content = gzip.compress(json.dumps(statistics).encode('utf-8'), compresslevel=5)
                 await cursor.execute(

@@ -198,6 +198,15 @@ class PoolService(pool.Pool):
         farmer.plot_sizes.append(FarmerInfo.PlotSize(datetime_utcnow(), farmer.plot_size, average))
         farmer.plot_sizes = farmer.plot_sizes[-50:]  # 50 * 2 minute poll interval = 100 minutes span.
 
+        found_block = FarmerInfo.FoundBlock.from_json(row_dict["found_block"])
+        if found_block.block:
+            if farmer.found_blocks:
+                if found_block.block > farmer.found_blocks[-1].block:
+                    farmer.found_blocks.append(found_block)
+            else:
+                farmer.found_blocks.append(found_block)
+            farmer.found_blocks = farmer.found_blocks[-50:]
+
     async def compute_global_info(self, pool_data):
         global_info = pool_data.get("GlobalInfo")
         price_data = await fetch_coin_price.get()

@@ -135,7 +135,7 @@ async def clear_test_data():
         await cursor.execute("DELETE FROM pool_fee_payouts")
         await cursor.execute("DELETE FROM payouts")
         await cursor.execute("UPDATE farmers SET points=0, xch=0, num_harvester=0, "
-                             "block_reward='{}', statistics=NULL, block_found=0, total_paid_xch=0")
+                             "block_reward='{}', found_block='{}', statistics=NULL, num_found_block=0, total_paid_xch=0")
         await cursor.execute("DELETE FROM collected_coins")
         await cursor.execute("UPDATE pool_data SET value=0 WHERE name IN ('block_farmed_day', "
                              "'block_farmed_month', 'farmer_online')")
