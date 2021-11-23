@@ -5,7 +5,7 @@ import logging
 import os
 import time
 import traceback
-from typing import Dict, Callable, Optional
+from typing import Dict, Callable, Optional, Tuple
 from unittest import mock
 
 import aiohttp
@@ -25,6 +25,12 @@ from chia.protocols.pool_protocol import (
     POOL_PROTOCOL_VERSION,
     AuthenticationPayload,
 )
+from chia.types.coin_record import CoinRecord
+from chia.types.coin_spend import CoinSpend
+from chia.pools.pool_wallet_info import PoolState
+from blspy import AugSchemeMPL, G1Element
+from chia.full_node.signage_point import SignagePoint
+from chia.types.end_of_slot_bundle import EndOfSubSlotBundle
 from chia.types.blockchain_format.sized_bytes import bytes32
 from chia.util.byte_types import hexstr_to_bytes
 from chia.util.hash import std_hash
@@ -452,7 +458,7 @@ class PoolServer(Pool):
 
         logging.debug(f"Login successful for launcher_id: {launcher_id.hex()}")
         response = {}
-        if record is not None:
+        if farmer_record is not None:
             response["farmer_record"] = farmer_record
         await self.test.passed()
         return obj_to_response(response)

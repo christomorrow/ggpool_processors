@@ -21,6 +21,7 @@ from chia.wallet.transaction_record import TransactionRecord
 from .util import ExitWatcher
 from .node import Node
 from .wallet import Wallet
+from .record import FarmerXchRecord
 from . import pool
 from .live_test_case import LiveTest, LiveStat, Level
 

@@ -126,7 +126,7 @@ def error_response(code: ResponseErrorCode, message: str):
 
 
 web_server: Optional[WebServer] = None
-web_runner: Optional[aiohttp.web.BaseRunner] = None
+app_runner: Optional[aiohttp.web.BaseRunner] = None
 
 
 async def start_web_server():
