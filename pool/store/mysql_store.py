@@ -31,20 +31,24 @@ class MysqlStore:
         self.lock = asyncio.Lock()
 
     async def connect(self, loop=None, db_name: str=None, enable_ssl=True):
-        pass_wd = key_gen.decrypt_message(KEY_FILEPATH, ENCRYPTED_KEY)
-        ctx = None
-        if enable_ssl:
-            pem_path = os.path.join(os.path.expanduser("~"), ".ssh/rds-combined-ca-bundle.pem")
-            ctx = ssl.create_default_context(cafile=pem_path)
-        if not loop:
-            loop = asyncio.get_event_loop()
-        self.db_pool = await aiomysql.create_pool(host=HOST, port=3306,
-                                                  user=USER, password=pass_wd,
-                                                  db=db_name, loop=loop,
-                                                  minsize=MIN_CONNECTION, maxsize=2*MIN_CONNECTION,
-                                                  autocommit=True,
-                                                  pool_recycle=360,
-                                                  ssl=ctx)
+        with self.lock:
+            if self.db_pool:
+                return
+            pass_wd = key_gen.decrypt_message(KEY_FILEPATH, ENCRYPTED_KEY)
+            ctx = None
+            if enable_ssl:
+                pem_path = os.path.join(os.path.expanduser("~"), ".ssh/rds-combined-ca-bundle.pem")
+                ctx = ssl.create_default_context(cafile=pem_path)
+            if not loop:
+                loop = asyncio.get_event_loop()
+            self.db_pool = await aiomysql.create_pool(host=HOST, port=3306,
+                                                      user=USER, password=pass_wd,
+                                                      db=db_name, loop=loop,
+                                                      minsize=MIN_CONNECTION,
+                                                      maxsize=2*MIN_CONNECTION,
+                                                      autocommit=True,
+                                                      pool_recycle=360,
+                                                      ssl=ctx)
 
     async def execute_query(self, query: str, rows: Sequence[Tuple]):
         async with self.pool() as (connection, cursor):
