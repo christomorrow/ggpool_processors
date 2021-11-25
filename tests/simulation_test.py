@@ -32,18 +32,14 @@ from pool.tools import loki_logger
 
 class SimulationTest(IsolatedAsyncioTestCase):
 
-    @classmethod
-    def setUpClass(cls):
-        cls.store = pool_store.PoolStore()
-
     async def asyncSetUp(self):
         blockchain_config = load_config(DEFAULT_ROOT_PATH, "config.yaml")
         overrides = blockchain_config[
             "network_overrides"]["constants"][blockchain_config["selected_network"]]
         constants: ConsensusConstants = DEFAULT_CONSTANTS.replace_str_to_bytes(**overrides)
         self.service = pool_service.PoolService(blockchain_config, constants)
-
-        await self.store.connect(db_name="chia_staging", enable_ssl=False)
+        self.store = pool_store.PoolStore()
+        await self.store.connect(db_name="chia_staging", enable_ssl=False, min_connection=1)
 
     async def asyncTearDown(self):
         await self.store.close()

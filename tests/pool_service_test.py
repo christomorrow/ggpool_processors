@@ -38,7 +38,7 @@ class PoolServiceTest(IsolatedAsyncioTestCase):
         constants: ConsensusConstants = DEFAULT_CONSTANTS.replace_str_to_bytes(**overrides)
         self.service = pool_service.PoolService(blockchain_config, constants)
         self.store = pool_store.PoolStore()
-        await self.store.connect(db_name="chia_staging", enable_ssl=False)
+        await self.store.connect(db_name="chia_staging", enable_ssl=False, min_connection=1)
 
     async def asyncTearDown(self):
         await self.store.close()
