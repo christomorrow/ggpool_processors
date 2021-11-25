@@ -256,18 +256,20 @@ class BaseThread(object):
 class StopWatch:
     """Class to helping with timing."""
 
-    def __init__(self, stop_time, first_run=False, initial_backoff=None):
+    def __init__(self, secs=None, mins=None, first_run=False, initial_backoff=None):
         """Initializes slave.
 
         Args:
-          stop_time: Timer in seconds.
+          secs: Stop timer in seconds.
+          mins: Stop timer in minutes.
           first_run: True to do initial run without checking time.
           initial_backoff: The initial backoff time in seconds. If set, an
               exponential backoff function will used for expired time up to
               |stop_time|.
         """
+        assert secs or mins
         self._start_time = time.time()
-        self._stop_time = stop_time
+        self._stop_time_secs = secs if secs else mins * 60
         self._first_run = first_run
         self._initial_backoff = initial_backoff
         self._try_count = 0
@@ -280,9 +282,9 @@ class StopWatch:
         if self._initial_backoff is not None:
             stop_time = self._initial_backoff + math.pow(2, self._try_count)
         else:
-            stop_time = self._stop_time
+            stop_time = self._stop_time_secs
         if self._start_time + stop_time < time.time():
-            if stop_time > self._stop_time:
+            if stop_time > self._stop_time_secs:
                 self._initial_backoff = None
             else:
                 self._try_count += 1
@@ -297,7 +299,7 @@ class StopWatch:
     def time_left(self):
         """Returns the time left (seconds) before timer expires."""
         start_time = self._start_time or time.time()
-        return self._stop_time - (time.time() - start_time)
+        return self._stop_time_secs - (time.time() - start_time)
 
 
 class ExitSignal:
@@ -320,7 +322,7 @@ class ExitWatcher:
 
     def __init__(self, exit_event: asyncio.Event, loop_interval_secs: int, first_run=True):
         self.exit_event = exit_event
-        self.stop_watch = StopWatch(loop_interval_secs, first_run=first_run)
+        self.stop_watch = StopWatch(secs=loop_interval_secs, first_run=first_run)
 
     async def is_set(self, exit_check_secs=3):
         """Returns False if exit event is set, True otherwise."""
@@ -407,5 +409,9 @@ def datetime_isoformat(datetime_value):
         datetime_value, "%Y-%m-%d %H:%M:%S").replace(tzinfo=datetime.timezone.utc).isoformat()
 
 
-def datetime_utcnow():
-    return datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat()
+def datetime_utcnow_iso() -> str:
+    return datetime_utcnow().isoformat()
+
+
+def datetime_utcnow() -> datetime.datetime:
+    return datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)

@@ -208,6 +208,15 @@ function kill {
     pgrep -af $bin_name | tail -1 | awk {'print $1'} | sudo xargs kill -SIGKILL
 }
 
+function stop {
+    server "stop"
+    partial "stop"
+    reward "stop"
+    payment "stop"
+    service "stop"
+    launcher "stop"
+}
+
 function all {
     server
     payment

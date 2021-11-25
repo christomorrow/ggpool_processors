@@ -44,7 +44,7 @@ class Pool:
         self.tasks = []
         self.node = None
         self.wallet = None
-        self.update_progress_watch = StopWatch(45)  # Dashboard shows idle after 60 seconds limit.
+        self.update_progress_watch = StopWatch(secs=45)
 
         # Load local static config.
         with open(os.getcwd() + "/config.yaml") as f:

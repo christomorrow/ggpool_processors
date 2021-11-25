@@ -85,7 +85,7 @@ class Wallet:
             return await rpc.client.get_wallet_balance(self.wallet_id)
 
     async def wait_for_sync(self, exit_event):
-        log_watch = StopWatch(60, first_run=True)
+        log_watch = StopWatch(secs=60, first_run=True)
         while not exit_event.is_set():
             if self.is_synced():
                 return

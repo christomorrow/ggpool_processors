@@ -93,10 +93,11 @@ class FarmerInfo:
     """A snapshot of the farmer's info."""
 
     @dataclass
-    class Fee:
-        """Fee discount."""
-        rank: float  # Discount base on rank.  Up to 15%.
-        tenure: float  # Discount based on how long farmer is with the pool.  Up to 10%
+    class Discount:
+        """Fee discounts."""
+        rank: float = 0  # Decimal percent discount base on rank.
+        tenure: float = 0  # Decimal percent discount based on how long farmer is with the pool.
+        promo: float  = 0  # Decimal percent promotional discount
 
     @dataclass
     class PlotSize:
@@ -144,21 +145,23 @@ class FarmerInfo:
         duration: int  # seconds since last payout.
         amount: float  # XCH payout amount that was sent to farmer's wallet.
 
-    launcher_id: str = ""  # Unique farmer ID provided by farmer client.
-    points: int = 0  # Total farmer points earned from submitted partials
-                 # so far (x hours window).
-    difficulty: int = 0  # Farmer current difficultly settings.
-    is_pool_member: bool = False  # Whether the farmer is subscribed to our pool or not.
-    xch: float = 0  # Unpaid XCH. Current amount XCH pool owes farmer. When payment is
-              # made to farmer, this is reset to 0. Divide by 10**12 to get XCH decimal amount.
-                    # of 1% pool fees = pool take 0.75% fee.
-    discount: float = 0 # Percent discount of pool fee for farmer. e.g. 25% discount
+    # Unique farmer ID provided by farmer client.
+    launcher_id: str = ""
+    # Total farmer points earned from submitted partials so far (x hours window).
+    points: int = 0
+    # Farmer current difficultly settings.
+    difficulty: int = 0
+    # Whether the farmer is subscribed to our pool or not.
+    is_pool_member: bool = False
+    # Unpaid XCH. Current amount XCH pool owes farmer. When payment is
+    # made to farmer, this is reset to 0. Divide by 10**12 to get XCH decimal amount.
+    # of 1% pool fees = pool take 0.75% fee.
+    xch: float = 0
     date: str = ""  # When farmer first joined pool (Reset when farmer leave/rejoin).
     #  Sum of all paid to farm thus far.
     total_paid_xch: float = 0
     # Number of block this farmer found thus far.  Each block = 2 coins.
     num_found_block: int = 0
-
     # Number of harvesters submitting partials.
     num_harvester: int = 0  # TODO: Test and calculate this.
 
@@ -179,17 +182,15 @@ class FarmerInfo:
     partials: List[Partial] = field(default_factory=list)
     # List of payouts made to this farmer.
     payouts: List[Payout] = field(default_factory=list)
-
     # List of last x hours plot estimated size.
     plot_sizes: List[PlotSize] = field(default_factory=list)
-
     plot_size: float = 0  # Current user plot size in TiB.
-
     # List of block found by farmer.
     found_blocks: List[FoundBlock] = field(default_factory=list)
-
     # Holds fee discounts.  Use this to derive actual fee from base fee of 1%.
-    fee: Fee = None
+    discount: Discount = Discount()
+    # Farmer's rank based on points with 0 being first rank.
+    rank: int = 0
 
 
 def name_to_cls():
@@ -198,6 +199,5 @@ def name_to_cls():
         "GlobalInfo": GlobalInfo,
         "PoolInfo": PoolInfo,
         "Leaderboard": Leaderboard,
-        "TotalFarmedBlock": PoolInfo.TotalFarmedBlock,
         "Netspace": PoolInfo.Netspace
     }

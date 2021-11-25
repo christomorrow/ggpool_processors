@@ -24,7 +24,7 @@ from chia.pools.pool_puzzles import get_most_recent_singleton_coin_from_coin_spe
 
 from . import util, node  # For mocking.
 from .record import FarmerRecord, PendingPartialRecord
-from .util import error_dict, RequestMetadata, ExitWatcher
+from .util import error_dict, RequestMetadata, ExitWatcher, StopWatch
 from .live_test_case import LiveTest, LiveStat, Level
 from .node import Node
 from . import pool
@@ -74,6 +74,7 @@ class PartialProcessor(pool.Pool):
         self.partial_window_time_secs = self.pool_config["partial_window_time_mins"] * 60
         self.pool_fee = self.pool_config["pool_fee"]
 
+        await self.node.wait_for_sync(self.exit_event)
         self.all_farmer_partials = await self.store.get_all_partials(self.partial_window_time_secs)
         self.add_task(self.confirm_partials_loop)
         self.add_task(self.distribute_block_reward_loop)
@@ -203,6 +204,7 @@ class PartialProcessor(pool.Pool):
                 p for p in self.all_farmer_partials[launcher_id] if p[0] > start_window_time]
             point_sum_dict[launcher_id] = sum([p[1] for p in self.all_farmer_partials[launcher_id]])
             total_point += point_sum_dict[launcher_id]
+        # TODO: Reduce the number of calls to update_farmer_points.
         await self.store.update_farmer_points(point_sum_dict)
         return point_sum_dict, total_point
 
@@ -214,6 +216,7 @@ class PartialProcessor(pool.Pool):
         Calculates the points of each farmer, and split the coin into XCH for each farmer
         proportionally to what they own and total pool points.
         """
+        fetch_discount_watch = StopWatch(mins=30, first_run=True)
         # Here we wait awhile before distributing xch.
         # We probable don't want to distribute coin right after collecting,
         # because two coins may be back to back; and farmers may not have time
@@ -221,6 +224,8 @@ class PartialProcessor(pool.Pool):
         exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=60)
         while not await exit_watcher.is_set():
             try:
+                if fetch_discount_watch.expired():
+                    farmer_discounts = await self.store.get_farmer_discounts()
                 # Process a single coin at a time allowing pool_service.py to pick up farmer pool reward data.
                 coin = await self.store.get_collected_coin()
 
@@ -255,7 +260,8 @@ class PartialProcessor(pool.Pool):
                 for launcher_id, point in point_sum_dict.items():
                     if point > 0:
                         xch_payout_amount = point * mojo_per_point
-                        pool_fee = xch_payout_amount * self.pool_fee
+                        discount = farmer_discounts.get(launcher_id, 0)
+                        pool_fee = xch_payout_amount * (self.pool_fee - (discount * self.pool_fee))
                         xch_payout_amount -= pool_fee
                         pool_fee_total += pool_fee
 

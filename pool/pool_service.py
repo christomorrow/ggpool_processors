@@ -32,7 +32,8 @@ from chia.util.misc import format_minutes, format_bytes
 
 from .node import Node
 from .wallet import Wallet
-from .util import error_response, allow_cors, RequestMetadata, ExitWatcher, datetime_utcnow, StopWatch
+from .util import (
+    error_response, allow_cors, RequestMetadata, ExitWatcher, datetime_utcnow, datetime_utcnow_iso, StopWatch)
 from .live_test_case import LiveTest, LiveStat, Level
 from . import pool
 from .tools import fetch_coin_price
@@ -41,6 +42,10 @@ from .store.data_record import StatisticTimestamps
 
 
 class PoolService(pool.Pool):
+
+    def __init__(self, blockchain_config: Dict, constants: ConsensusConstants):
+        super(PoolService, self).__init__(blockchain_config, constants)
+        self.first_run = self.args.mode in ("test", "sim")
 
     async def start(self):
         await super().start()
@@ -64,7 +69,7 @@ class PoolService(pool.Pool):
     async def wallet_report_loop(self):
         """Periodically report wallet account balance."""
         await asyncio.sleep(15)  # Wait a little for wallet client to spin up.
-        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=900, first_run=True)  # Every 15 minutes.
+        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=900, first_run=self.first_run)
         while not await exit_watcher.is_set():
             try:
                 await self.wallet.wait_for_sync(self.exit_event)
@@ -77,7 +82,6 @@ class PoolService(pool.Pool):
 
     async def clean_database_loop(self):
         """Periodically clean database."""
-        # TODO: Disable first run.
         exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=60*24, first_run=False)
         while not await exit_watcher.is_set():
             try:
@@ -87,9 +91,8 @@ class PoolService(pool.Pool):
                 await self.test.failed(error_msg)
 
     async def compute_pool_info_loop(self):
-        update_pool_summary_watch = StopWatch(900, first_run=True)  # 15 minutes.
-        # TODO: Disable first run.
-        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=60, first_run=True)
+        update_pool_summary_watch = StopWatch(mins=15, first_run=self.first_run)
+        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=60, first_run=self.first_run)
         while not await exit_watcher.is_set():
             try:
                 await self.node.wait_for_sync(self.exit_event)
@@ -109,18 +112,21 @@ class PoolService(pool.Pool):
 
     async def compute_farmer_statistics_loop(self):
         """Periodically compute farmer statistics."""
-        # TODO: Disable first run.
-        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=120, first_run=True)
+        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=120, first_run=self.first_run)
         timestamps = await self.store.get_pool_data("StatisticTimestamps")
         if not timestamps:
             days_ago = datetime.utcnow() - timedelta(days = 30)
             timestamps = StatisticTimestamps(days_ago, days_ago)
+        update_farmer_discount_watch = StopWatch(mins=30, first_run=self.first_run)
+
         while not await exit_watcher.is_set():
             try:
                 farmers, farmer_row_dict = await self.store.get_all_farmer_data()
                 partials, timestamps.partial = await self.store.get_recent_partials(timestamps.partial)
                 payouts, timestamps.payout = await self.store.get_recent_payouts(timestamps.payout)
                 global_points = max(sum(f.points for f in farmers), 1)
+                farmers.sort(key=lambda f: f.points, reverse=True)
+                farmer_ranks = dict((f.launcher_id, i) for i, f in enumerate(farmers))
 
                 for farmer in farmers:
                     self.compute_farmer_statistics(
@@ -128,16 +134,49 @@ class PoolService(pool.Pool):
                         global_points,
                         partials.get(farmer.launcher_id, []),
                         payouts.get(farmer.launcher_id, []),
-                        farmer_row_dict[farmer.launcher_id])
+                        farmer_row_dict[farmer.launcher_id],
+                        farmer_ranks[farmer.launcher_id])
 
-                await self.store.save_farmer_data(farmers)
+                await self.compute_leaderboard_info(farmers)  # Done after compute_farmer_statistics.
                 await self.compute_pool_netspace(farmers)
-                await self.compute_leaderboard_info(farmers)
+
+                farmer_discounts = {}
+                if update_farmer_discount_watch.expired():
+                    self.compute_farmer_discounts(farmers, farmer_discounts)
+
+                # Save farmer info last.
+                await self.store.update_farmer_statistics(farmers, farmer_discounts)
+
                 # Save where we left off.
                 await self.store.update_pool_data("StatisticTimestamps", timestamps)
+
             except Exception as e:
                 error_msg = self.print_loop_error(e)
                 await self.test.failed(error_msg)
+
+    def compute_farmer_discounts(self, farmers: List[FarmerInfo], farmer_discounts: Dict):
+        max_discount = 0.15  # Both for rank and tenure.
+        rank_discount_range = 1000.0  # The max rank that receives discount.
+        tenure_discount_range = 360.0  # Number of days.
+        date_now = datetime_utcnow()
+        decimal_place = 4
+        for farmer in farmers:
+            if farmer.rank < rank_discount_range:
+                # Calculates rank discount linearly over |rank_discount_range|.
+                farmer.discount.rank = round(
+                    ((rank_discount_range - farmer.rank) / rank_discount_range) * max_discount,
+                    decimal_place)
+            else:
+                farmer.discount.rank = 0
+
+            # Tenure discount is linearly disitrubted over |tenure_discount_range|.
+            elapse_days = (date_now - dateutil_parser.parse(farmer.date)).days
+            tenure_days = min(tenure_discount_range, elapse_days)
+            farmer.discount.tenure = round(
+                (tenure_days / tenure_discount_range) * max_discount, decimal_place)
+
+            farmer_discounts[farmer.launcher_id] = (
+                farmer.discount.tenure + farmer.discount.rank + farmer.discount.promo)
 
     async def compute_pool_netspace(self, farmers: List[FarmerInfo]):
         region = self.pool_config["region"].rstrip(string.digits)  # Strip ending integer (e.g. us1).
@@ -148,13 +187,14 @@ class PoolService(pool.Pool):
         }
         total_tib = sum(f.plot_size for f in farmers)
         netspace = PoolInfo.Netspace(
-            date=datetime_utcnow(),
+            date=datetime_utcnow_iso(),
             size=total_tib,
             region=region_label[region]
         )
         await self.store.update_pool_data("Netspace", netspace)
 
-    def compute_farmer_statistics(self, farmer, global_points, partials, payouts, row_dict):
+    def compute_farmer_statistics(self, farmer, global_points, partials, payouts, row_dict, rank):
+        farmer.rank = rank
         farmer.share_percent = (farmer.points / float(global_points)) * 100
 
         farmer.shares.append(FarmerInfo.Share(farmer.points, farmer.share_percent))
@@ -181,9 +221,8 @@ class PoolService(pool.Pool):
                 farmer.block_rewards.append(block_reward)
             farmer.block_rewards = farmer.block_rewards[-50:]  # Keep 50 block rewards.
 
-        time_now = datetime_utcnow()  # TODO: Check whether we need UTC or datetime.now().
         farmer.day_earning_xch = sum(
-            r.reward for r in farmer.block_rewards if within_24_hour(time_now, r.date))
+            r.reward for r in farmer.block_rewards if within_24_hour(r.date))
 
         if len(farmer.partials) < 2:
             farmer.plot_size = 0
@@ -195,7 +234,7 @@ class PoolService(pool.Pool):
             farmer.plot_size = calculate_farmer_netspace(total_point, time_period_secs)
         average = statistics.mean(
             [p.size for p in farmer.plot_sizes]) if farmer.plot_sizes else farmer.plot_size
-        farmer.plot_sizes.append(FarmerInfo.PlotSize(datetime_utcnow(), farmer.plot_size, average))
+        farmer.plot_sizes.append(FarmerInfo.PlotSize(datetime_utcnow_iso(), farmer.plot_size, average))
         farmer.plot_sizes = farmer.plot_sizes[-50:]  # 50 * 2 minute poll interval = 100 minutes span.
 
         found_block = FarmerInfo.FoundBlock.from_json(row_dict["found_block"])
@@ -212,7 +251,7 @@ class PoolService(pool.Pool):
         price_data = await fetch_coin_price.get()
         if price_data:
             xch_price = "%.2f" % float(price_data["XCH"]["quote"]["USD"]["price"])
-            last_updated = datetime_utcnow()
+            last_updated = datetime_utcnow_iso()
             global_info.coin_prices.append(GlobalInfo.CoinPrice(last_updated, xch_price))
             global_info.coin_prices = global_info.coin_prices[-50:]  # Keep 50 coin prices data.
             global_info.btc_price = "%.2f" % float(price_data["BTC"]["quote"]["USD"]["price"])
@@ -227,13 +266,10 @@ class PoolService(pool.Pool):
         pool_info.block_farmed_day = pool_data.get("block_farmed_day")
         pool_info.block_farmed_month = pool_data.get("block_farmed_month")
 
-        total_farmed_block = pool_data.get("TotalFarmedBlock")
-        if total_farmed_block.block:
-            if pool_info.total_farmed_blocks:
-                if total_farmed_block.newer(pool_info.total_farmed_blocks[-1]):
-                    pool_info.total_farmed_blocks.append(total_farmed_block)
-            else:
-                pool_info.total_farmed_blocks.append(total_farmed_block)
+        if (not pool_info.total_farmed_blocks or
+            not within_24_hour(pool_info.total_farmed_blocks[-1].date)):
+            pool_info.total_farmed_blocks.append(
+                PoolInfo.TotalFarmedBlock(datetime_utcnow_iso(), pool_info.block_farmed_day))
             pool_info.total_farmed_blocks = pool_info.total_farmed_blocks[-30:]  # Keep latest 30 days.
 
         # We always get the latest data here for freqent fresh farmed block data.
@@ -257,8 +293,8 @@ class PoolService(pool.Pool):
 
     async def compute_leaderboard_info(self, farmers: List[FarmerInfo]):
         leaderboard = Leaderboard()
-        farmers.sort(key=lambda f: f.plot_size)
         num_farmer = min(len(farmers), 100)  # List top 100.
+        # Assumes farmers are already sorted by points in descending order.
         for i in range(num_farmer):
             farmer = farmers[i]
             leaderboard.leaders.append(
@@ -272,9 +308,9 @@ class PoolService(pool.Pool):
         await self.store.update_pool_data("Leaderboard", leaderboard)
 
 
-def within_24_hour(date_now, date_str):
+def within_24_hour(past_date_str):
     # TODO: Verify this is correct.
-    difference = dateutil_parser.parse(date_now) - dateutil_parser.parse(date_str)
+    difference = datetime_utcnow() - dateutil_parser.parse(past_date_str)
     return difference.days == 0
 
 

@@ -276,7 +276,7 @@ class Launcher:
     async def monitor_system_resource_loop(self):
         def convert_to_gbit(value):
             return value/1024./1024./1024.*8
-        hdd_update_watch = StopWatch(360, first_run=True)
+        hdd_update_watch = StopWatch(secs=360, first_run=True)
         update_interval_secs = 20
         net_value = 0
         while True:

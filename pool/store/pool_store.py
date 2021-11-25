@@ -22,7 +22,7 @@ from chia.types.coin_record import CoinRecord
 from ..record import (
     FarmerRecord, PendingPartialRecord, CollectedCoinRecord, FarmerPointRecord,
     FarmerXchRecord, TestResultRecord, StatResultRecord, VmConfig)
-from ..util import maybe_to_number, datetime_isoformat, datetime_utcnow
+from ..util import maybe_to_number, datetime_isoformat, datetime_utcnow_iso
 from ..api_protocol import FarmerInfo, PoolInfo
 from .. import api_protocol
 from .mysql_store import MysqlStore
@@ -329,7 +329,8 @@ class PoolStore(MysqlStore):
                 "UPDATE collected_coins SET is_confirmed=%s, launcher_id=%s WHERE coin_hash=%s",
                 (int(is_confirmed), launcher_id.hex(), coin.get_hash().hex()))
 
-            found_block = FarmerInfo.FoundBlock(block_index, datetime_utcnow(), coin.get_hash().hex())
+            found_block = FarmerInfo.FoundBlock(
+                block_index, datetime_utcnow_iso(), coin.get_hash().hex())
             await cursor.execute(
                 "UPDATE farmers SET num_found_block=num_found_block+1, found_block=%s "
                 "WHERE launcher_id=%s", (found_block.to_json(), launcher_id.hex()))
@@ -515,8 +516,8 @@ class PoolStore(MysqlStore):
         """Get last un-processed data index used to compute farmer statistics."""
         # Pool data that gets updated in pool_service.py.
         data_names = [
-            "Netspace", "PoolInfo", "TotalFarmedBlock", "Leaderboard", "GlobalInfo",
-            "block_farmed_day", "block_farmed_month", "farmer_online", "pool_point"
+            "Netspace", "PoolInfo", "Leaderboard", "GlobalInfo", "block_farmed_day",
+            "block_farmed_month", "farmer_online", "pool_point"
         ]
         async with self.pool() as (connection, cursor):
             await cursor.execute(f'SELECT name, value, type FROM pool_data WHERE name IN ({"%s," * (len(data_names) - 1)}%s)',
@@ -573,6 +574,7 @@ class PoolStore(MysqlStore):
         chunk_size = 5000
         while True:
             async with self.pool(aiomysql.DictCursor) as (connection, cursor):
+                # TODO: Select only needed columns.
                 await cursor.execute(
                     "SELECT * FROM farmers ORDER BY id LIMIT %s,%s", (chunk_index, chunk_size))
                 rows = await cursor.fetchall()
@@ -587,7 +589,6 @@ class PoolStore(MysqlStore):
                     farmer.difficulty = int(row["difficulty"])
                     farmer.is_pool_member = True if row["is_pool_member"] == 1 else False
                     farmer.xch = uint64(row["xch"]) / (10 ** 12)
-                    farmer.discount = float(row["discount"])
                     farmer.date = datetime_isoformat(row["timestamp"])
                     farmer.total_paid_xch = uint64(row["total_paid_xch"]) / (10 ** 12)
                     farmer.num_found_block = int(row["num_found_block"])
@@ -597,12 +598,13 @@ class PoolStore(MysqlStore):
                     row_dict[farmer.launcher_id] = row
                 chunk_index += chunk_size
 
-    async def save_farmer_data(self, farmer_infos: List[FarmerInfo]):
+    async def update_farmer_statistics(self, farmer_infos: List[FarmerInfo], farmer_discounts: Dict):
         # Only farmed computed value is saved to |statistics| column in farmers table.
         async with self.pool() as (connection, cursor):
+            data = []
             for farmer in farmer_infos:
                 farmer_dict = farmer.to_dict()
-                statistics = {
+                stats = {
                     "block_rewards": farmer_dict["block_rewards"],
                     "day_earning_xch": farmer_dict["day_earning_xch"],
                     "share_percent": farmer_dict["share_percent"],
@@ -611,13 +613,21 @@ class PoolStore(MysqlStore):
                     "payouts": farmer_dict["payouts"],
                     "plot_sizes": farmer_dict["plot_sizes"],
                     "plot_size": farmer_dict["plot_size"],
-                    "found_blocks": farmer_dict["found_blocks"]
+                    "found_blocks": farmer_dict["found_blocks"],
+                    "discount": farmer_dict["discount"],
+                    "rank": farmer_dict["rank"],
                 }
-                content = gzip.compress(json.dumps(statistics).encode('utf-8'), compresslevel=5)
-                await cursor.execute(
-                    "UPDATE farmers SET statistics=%s WHERE launcher_id=%s",
-                    (content, farmer.launcher_id))
-            await connection.commit()
+                stats_json = gzip.compress(json.dumps(stats).encode('utf-8'), compresslevel=5)
+                if farmer_discounts:
+                    data.append((stats_json, farmer_discounts[farmer.launcher_id], farmer.launcher_id))
+                else:
+                    data.append((stats_json, farmer.launcher_id))
+            if farmer_discounts:
+                await self.execute_multi(
+                    "UPDATE farmers SET statistics=%s, discount=%s WHERE launcher_id=%s", data)
+            else:
+                await self.execute_multi(
+                    "UPDATE farmers SET statistics=%s WHERE launcher_id=%s", data)
 
     async def get_recent_partials(self, last_timestamp):
         """Get dict of farmer launcher id to partials.  Used to get farmer statistics."""
@@ -701,3 +711,9 @@ class PoolStore(MysqlStore):
                     )
                 farmed_blocks.append(block)
             return farmed_blocks
+
+    async def get_farmer_discounts(self) -> Dict[str, float]:
+        async with self.pool() as (connection, cursor):
+            await cursor.execute("SELECT launcher_id, discount FROM farmers")
+            rows = await cursor.fetchall()
+            return dict((launcher_id, discount) for launcher_id, discount in rows)
