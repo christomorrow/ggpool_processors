@@ -32,13 +32,13 @@ from chia.util.misc import format_minutes, format_bytes
 
 from .node import Node
 from .wallet import Wallet
-from .util import (
-    error_response, allow_cors, RequestMetadata, ExitWatcher, datetime_utcnow, datetime_utcnow_iso, StopWatch)
+from .util import ExitWatcher, datetime_utcnow, datetime_utcnow_iso, StopWatch
 from .live_test_case import LiveTest, LiveStat, Level
 from . import pool
 from .tools import fetch_coin_price
 from .api_protocol import Leaderboard, FarmerInfo, PoolInfo, GlobalInfo
-from .store.data_record import StatisticTimestamps
+from .store import promotion_record
+from .store.pool_data_record import StatisticTimestamps
 
 
 class PoolService(pool.Pool):
@@ -127,6 +127,7 @@ class PoolService(pool.Pool):
                 global_points = max(sum(f.points for f in farmers), 1)
                 farmers.sort(key=lambda f: f.points, reverse=True)
                 farmer_ranks = dict((f.launcher_id, i) for i, f in enumerate(farmers))
+                promotions = await self.store.get_available_promotions()
 
                 for farmer in farmers:
                     self.compute_farmer_statistics(
@@ -142,7 +143,7 @@ class PoolService(pool.Pool):
 
                 farmer_discounts = {}
                 if update_farmer_discount_watch.expired():
-                    self.compute_farmer_discounts(farmers, farmer_discounts)
+                    self.compute_farmer_discounts(farmers, farmer_discounts, promotions)
 
                 # Save farmer info last.
                 await self.store.update_farmer_statistics(farmers, farmer_discounts)
@@ -154,13 +155,18 @@ class PoolService(pool.Pool):
                 error_msg = self.print_loop_error(e)
                 await self.test.failed(error_msg)
 
-    def compute_farmer_discounts(self, farmers: List[FarmerInfo], farmer_discounts: Dict):
+    def compute_farmer_discounts(self, farmers: List[FarmerInfo], farmer_discounts: Dict,
+                                 promotions: List[promotion_record.FeeDiscount]):
         max_discount = 0.15  # Both for rank and tenure.
         rank_discount_range = 1000.0  # The max rank that receives discount.
         tenure_discount_range = 360.0  # Number of days.
         date_now = datetime_utcnow()
         decimal_place = 4
+        promo_discount = sum(
+            [p.get() for p in promotions if isinstance(p, promotion_record.FeeDiscount)])
+
         for farmer in farmers:
+            farmer.discount.promo = promo_discount
             if farmer.rank < rank_discount_range:
                 # Calculates rank discount linearly over |rank_discount_range|.
                 farmer.discount.rank = round(
@@ -175,10 +181,11 @@ class PoolService(pool.Pool):
             farmer.discount.tenure = round(
                 (tenure_days / tenure_discount_range) * max_discount, decimal_place)
 
-            farmer_discounts[farmer.launcher_id] = (
-                farmer.discount.tenure + farmer.discount.rank + farmer.discount.promo)
+            farmer_discounts[farmer.launcher_id] = min(
+                farmer.discount.tenure + farmer.discount.rank + farmer.discount.promo, 1.0)
 
     async def compute_pool_netspace(self, farmers: List[FarmerInfo]):
+        # TODO: Change this to farmer's region.
         region = self.pool_config["region"].rstrip(string.digits)  # Strip ending integer (e.g. us1).
         region_label = {
             "us": "Americas",
@@ -278,7 +285,7 @@ class PoolService(pool.Pool):
         netspace = pool_data.get("Netspace")
         if netspace.size:
             if pool_info.pool_netspaces:
-                if netspace.newer(pool_info.pool_netspaces[-1]):
+                if netspace.new_day(pool_info.pool_netspaces[-1]):
                     pool_info.pool_netspaces.append(netspace)
             else:
                 pool_info.pool_netspaces.append(netspace)

@@ -10,8 +10,9 @@ import logging
 import pprint
 from datetime import datetime, timedelta
 import gzip
-
+import traceback
 from blspy import G1Element
+
 from chia.pools.pool_wallet_info import PoolState
 from chia.types.coin_spend import CoinSpend
 from chia.util.ints import uint64, uint32
@@ -22,11 +23,13 @@ from chia.types.coin_record import CoinRecord
 from ..record import (
     FarmerRecord, PendingPartialRecord, CollectedCoinRecord, FarmerPointRecord,
     FarmerXchRecord, TestResultRecord, StatResultRecord, VmConfig)
-from ..util import maybe_to_number, datetime_isoformat, datetime_utcnow_iso
+from ..util import maybe_to_number, datetime_format_iso, datetime_utcnow_iso
 from ..api_protocol import FarmerInfo, PoolInfo
+from .promotion_record import Promotion
+from . import promotion_record
 from .. import api_protocol
 from .mysql_store import MysqlStore
-from . import data_record
+from . import pool_data_record
 
 
 class PoolStore(MysqlStore):
@@ -344,7 +347,7 @@ class PoolStore(MysqlStore):
             row = await cursor.fetchone()
             if row:
                 return CollectedCoinRecord(
-                    bytes.fromhex(row[0]), uint64(row[1]), row[2], datetime_isoformat(row[3]))
+                    bytes.fromhex(row[0]), uint64(row[1]), row[2], datetime_format_iso(row[3]))
             return None
 
     async def mark_coin_distributed(self, coin_record: CollectedCoinRecord):
@@ -489,7 +492,7 @@ class PoolStore(MysqlStore):
 
     async def update_pool_data(self, name: str, value, type: str = "str"):
         """Update abitrary data in pool_data table."""
-        name_to_info_cls = data_record.name_to_cls()
+        name_to_info_cls = pool_data_record.name_to_cls()
         if name in name_to_info_cls:
             value = value.to_json()
             type = "json"
@@ -504,7 +507,7 @@ class PoolStore(MysqlStore):
             await cursor.execute("SELECT value, type FROM pool_data WHERE name=%s", name)
             row = await cursor.fetchone()
             if row:
-                name_to_info_cls = data_record.name_to_cls()
+                name_to_info_cls = pool_data_record.name_to_cls()
                 if name in name_to_info_cls:
                     return name_to_info_cls[name].from_json(row[0])
                 elif row[1] == "json":
@@ -524,7 +527,7 @@ class PoolStore(MysqlStore):
                 data_names)
             rows = await cursor.fetchall()
             results = {}
-            name_to_info_cls = data_record.name_to_cls()
+            name_to_info_cls = pool_data_record.name_to_cls()
             for row in rows:
                 if row[0] in name_to_info_cls:
                     results[row[0]] = name_to_info_cls[row[0]].from_json(row[1])
@@ -535,7 +538,7 @@ class PoolStore(MysqlStore):
     async def save_pool_info_data(self, pool_data):
         async with self.pool() as (connection, cursor):
             # pool_data contain all data in pool_data table, here we only save pool info data.
-            name_to_info_cls = data_record.name_to_cls()
+            name_to_info_cls = pool_data_record.name_to_cls()
             for name, value in pool_data.items():
                 if name in name_to_info_cls:
                     value = value.to_json()
@@ -545,7 +548,7 @@ class PoolStore(MysqlStore):
 
     async def init_pool_info(self):
         """Setup empty pool info json data in table if not exist."""
-        name_to_info_cls = data_record.name_to_cls()
+        name_to_info_cls = pool_data_record.name_to_cls()
         async with self.pool() as (connection, cursor):
             for name, info_cls in name_to_info_cls.items():
                 value = info_cls().to_json()
@@ -589,7 +592,7 @@ class PoolStore(MysqlStore):
                     farmer.difficulty = int(row["difficulty"])
                     farmer.is_pool_member = True if row["is_pool_member"] == 1 else False
                     farmer.xch = uint64(row["xch"]) / (10 ** 12)
-                    farmer.date = datetime_isoformat(row["timestamp"])
+                    farmer.date = datetime_format_iso(row["timestamp"])
                     farmer.total_paid_xch = uint64(row["total_paid_xch"]) / (10 ** 12)
                     farmer.num_found_block = int(row["num_found_block"])
                     farmer.alias = row["alias"]
@@ -641,7 +644,7 @@ class PoolStore(MysqlStore):
             result_dict = dict((row[0], []) for row in rows)
             for row in rows:
                 result_dict[row[0]].append(
-                    FarmerInfo.Partial(datetime_isoformat(row[1]), row[2], row[3]))
+                    FarmerInfo.Partial(datetime_format_iso(row[1]), row[2], row[3]))
             if rows:
                 last_timestamp = rows[-1][1]
             return result_dict, last_timestamp
@@ -664,7 +667,7 @@ class PoolStore(MysqlStore):
                 time_now = row[1]
                 amount = uint64(row[5]) / (10 ** 12)
                 result_dict[row[0]].append(FarmerInfo.Payout(
-                    datetime_isoformat(row[1]), status, coin_id, block, 0, amount))
+                    datetime_format_iso(row[1]), status, coin_id, block, 0, amount))
             if rows:
                 last_timestamp = rows[-1][1]
             return result_dict, last_timestamp
@@ -699,7 +702,7 @@ class PoolStore(MysqlStore):
                         block=row[0],
                         coin_hash=row[1],
                         farmer_id=row[2],
-                        date=datetime_isoformat(row[4])
+                        date=datetime_format_iso(row[4])
                     )
                 else:
                     block = PoolInfo.FarmedBlock(
@@ -707,7 +710,7 @@ class PoolStore(MysqlStore):
                         coin_hash="Pending",
                         farmer_id="Pending",
                         luck="Pending",
-                        date=datetime_isoformat(row[4]),
+                        date=datetime_format_iso(row[4]),
                     )
                 farmed_blocks.append(block)
             return farmed_blocks
@@ -717,3 +720,17 @@ class PoolStore(MysqlStore):
             await cursor.execute("SELECT launcher_id, discount FROM farmers")
             rows = await cursor.fetchall()
             return dict((launcher_id, discount) for launcher_id, discount in rows)
+
+    async def get_available_promotions(self) -> List[Promotion]:
+        async with self.pool() as (connection, cursor):
+            await cursor.execute("SELECT name, value FROM promotions WHERE enabled=1")
+            rows = await cursor.fetchall()
+            name_to_cls = promotion_record.name_to_cls()
+            promos = []
+            for row in rows:
+                try:
+                    promos.append(name_to_cls[row[0]].from_json(row[1]))
+                except Exception as e:
+                    error_stack = traceback.format_exc()
+                    logging.error(f"Loading %s promotion from db failed: {e} {error_stack}")
+            return promos

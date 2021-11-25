@@ -13,8 +13,13 @@ from dateutil import parser as dateutil_parser
 @dataclass_json
 @dataclass
 class BaseData:
+
     def newer(self, other):
         return dateutil_parser.parse(self.date) > dateutil_parser.parse(other.date)
+
+    def new_day(self, other):
+        diff = dateutil_parser.parse(self.date) - dateutil_parser.parse(other.date)
+        return diff.days > 0
 
 
 @dataclass_json

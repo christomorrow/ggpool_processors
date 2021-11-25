@@ -402,11 +402,16 @@ def _log_task_exception(task: asyncio.Task) -> None:
         logging.exception('Exception raised by task = %r', task)
 
 
-def datetime_isoformat(datetime_value):
-    if isinstance(datetime_value, datetime.datetime):
-        return datetime_value.replace(tzinfo=datetime.timezone.utc).isoformat()
+def datetime_format(value):
+    """Timezone aware datetime format."""
+    if isinstance(value, datetime.datetime):
+        return value.replace(tzinfo=datetime.timezone.utc)
     return datetime.datetime.strptime(
-        datetime_value, "%Y-%m-%d %H:%M:%S").replace(tzinfo=datetime.timezone.utc).isoformat()
+        value, "%Y-%m-%d %H:%M:%S").replace(tzinfo=datetime.timezone.utc)
+
+
+def datetime_format_iso(value):
+    return datetime_format(value).isoformat()
 
 
 def datetime_utcnow_iso() -> str:

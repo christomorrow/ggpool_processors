@@ -10,6 +10,8 @@ from dataclasses import dataclass, field, asdict
 from dataclasses_json import dataclass_json
 import datetime
 
+from pool import util
+
 
 class ApiProtocolTest(unittest.TestCase):
 
@@ -57,14 +59,9 @@ class ApiProtocolTest(unittest.TestCase):
 
     def test_datetime_timezone(self):
         now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat()
-        out = datetime_isoformat("2021-11-08 05:34:18")
+        out = util.datetime_format_iso("2021-11-08 05:34:18")
         print(now)
         print(out)
-
-
-def datetime_isoformat(datetime_str):
-    return datetime.datetime.strptime(
-        datetime_str, "%Y-%m-%d %H:%M:%S").replace(tzinfo=datetime.timezone.utc).isoformat()
 
 
 if __name__ == "__main__":

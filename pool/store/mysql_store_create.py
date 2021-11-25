@@ -42,6 +42,7 @@ async def create_table(loop, clear_table, db_name):
             #await cursor.execute("DROP TABLE IF EXISTS vm_configs;")
             #await cursor.execute("DROP TABLE IF EXISTS process_configs;")
             #await cursor.execute("DROP TABLE IF EXISTS pool_configs;")
+            #await cursor.execute("DROP TABLE IF EXISTS promotions;")
 
         # Holds farmer account information.
         await cursor.execute(
@@ -235,6 +236,18 @@ async def create_table(loop, clear_table, db_name):
         await cursor.execute(
             "INSERT IGNORE INTO pool_data (name, value) VALUES('statistic_indexes', '{}')")
         await connection.commit()
+
+        await cursor.execute(
+            (
+                "CREATE TABLE IF NOT EXISTS promotions("
+                "name VARCHAR(100) NOT NULL PRIMARY KEY,"  # dataclass name.
+                "label VARCHAR(100),"  # Front-end label for discount.
+                "value JSON DEFAULT ('{}'),"
+                "description TEXT,"
+                "enabled tinyint DEFAULT 0"
+                ")"
+            )
+        )
 
         await show_table(store, 'farmers')
         await show_table(store, 'partials')
