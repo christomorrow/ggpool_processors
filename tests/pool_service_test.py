@@ -24,7 +24,7 @@ from chia.util.byte_types import hexstr_to_bytes
 from chia.util.ints import uint8, uint64, uint32
 
 from pool.node import Node
-from pool.store import mysql_store
+from pool.store import pool_store
 from pool import pool_service
 from pool.tools import loki_logger
 
@@ -36,27 +36,12 @@ class PoolServiceTest(IsolatedAsyncioTestCase):
         overrides = blockchain_config[
             "network_overrides"]["constants"][blockchain_config["selected_network"]]
         constants: ConsensusConstants = DEFAULT_CONSTANTS.replace_str_to_bytes(**overrides)
-        self.pool_processor = pool_service.PoolService(blockchain_config, constants)
-        await self.pool_processor.start()
+        self.service = pool_service.PoolService(blockchain_config, constants)
+        self.store = pool_store.PoolStore()
+        await self.store.connect(db_name="chia_staging", enable_ssl=False)
 
     async def asyncTearDown(self):
-        await self.pool_processor.stop()
-        loki_logger.stop_logger()
-
-    async def test_compute_info(self):
-        await asyncio.sleep(5)  # Wait few minutes for loops to run.
-        pool_data = await self.pool_processor.store.get_all_pool_data()
-        print("GlobalInfo")
-        pprint.pprint(pool_data.get("GlobalInfo").to_dict())
-        print("PoolInfo")
-        pprint.pprint(pool_data.get("PoolInfo").to_dict())
-
-        farmer_infos, _ = await self.pool_processor.store.get_farmer_data(0)
-        for farmer in farmer_infos:
-            pprint.pprint(farmer.to_dict())
-
-
-class PoolServiceMathTest(unittest.TestCase):
+        await self.store.close()
 
     def test_calculate_farmer_netspace(self):
         netspace = uint64(101932371365583)

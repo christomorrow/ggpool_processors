@@ -1,16 +1,18 @@
 """
 1. Wipe database:
-<TODO>
+pool.sh test tests.run_farmer_simulation clear_test_data
 
 2. Run pool processors in sim mode.
 pool.sh launcher start --mode=sim
 
 3. Run in the following order:
-pool.sh test tests.run_farmer_simulation clear_test_data
 pool.sh test tests.run_farmer_simulation post_farmer --iteration=1
 pool.sh test tests.run_farmer_simulation post_partial --iteration=1
 pool.sh test tests.run_farmer_simulation create_win_block
 pool.sh test tests.run_farmer_simulation assert_coin_distributed
+
+Or run #1 and #3 automatically:
+pool.sh test tests.run_farmer_simulation auto_generate_test_data
 
 4. Test pool statistics:
 pool.sh test tests.pool_service_test
@@ -164,8 +166,6 @@ def _reset_json_data(json_filepath):
             row["available"] = ""
     with open(json_path, "w+") as fp:
         json.dump(data, fp, ensure_ascii=False, indent=2, sort_keys=True)
-
-
 
 
 if __name__ == '__main__':
