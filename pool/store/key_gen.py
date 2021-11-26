@@ -1,4 +1,7 @@
-"""Script for encrypting and decrypting messages."""
+"""Script for encrypting and decrypting messages.
+
+Key file + public key unlock encrypted message (password).
+"""
 
 import os
 from cryptography.fernet import Fernet
@@ -16,12 +19,12 @@ def generate_key(key_filename):
 
 
 def encrypt_message():
-    file_name = input("Enter key name (will be stored file ~/.keys/[key name]): ")
-    message = input("Enter message to encrypt: ")
+    file_name = input("Enter key name (will be stored file ~/.ssh/[key name]): ")
+    message = input("Enter secret message to encrypt (password): ")
     key = generate_key(file_name)
     encoded_message = message.encode()
     fern = Fernet(key)
-    print("Encryped message: ", fern.encrypt(encoded_message))
+    print("Public key to use: ", fern.encrypt(encoded_message))
 
 
 def decrypt_message(key_filepath, encrypted_message):

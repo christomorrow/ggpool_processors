@@ -12,17 +12,18 @@ def read(fname):
 
 
 setup(
-    name="ggpool",
+    name="ggpool_processors",
     version="0",
     author="Chris Phan",
     author_email="cphan408@gmail.com",
     description=("Chia Pool based on Chia Pool Reference"),
     license="Apache",
-    packages=setuptools.find_packages(),
+    packages=setuptools.find_packages("pool"),
     install_requires=["wheel", "chia-blockchain"],
     long_description=read("README.md"),
     classifiers=[
         "Development Status :: 3 - Alpha",
         "Topic :: Utilities",
     ],
+    python_requires='>=3.7'
 )
