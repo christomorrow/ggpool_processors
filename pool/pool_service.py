@@ -15,7 +15,6 @@ import traceback
 from typing import Dict, Callable, Optional, List, Tuple
 import yaml
 from datetime import datetime, timedelta
-import string
 import statistics
 import json
 import pprint
@@ -139,7 +138,7 @@ class PoolService(pool.Pool):
                         farmer_ranks[farmer.launcher_id])
 
                 await self.compute_leaderboard_info(farmers)  # Done after compute_farmer_statistics.
-                await self.compute_pool_netspace(farmers)
+                await self.compute_pool_netspace(farmers, farmer_row_dict)
 
                 farmer_discounts = {}
                 if update_farmer_discount_watch.expired():
@@ -184,19 +183,21 @@ class PoolService(pool.Pool):
             farmer_discounts[farmer.launcher_id] = min(
                 farmer.discount.tenure + farmer.discount.rank + farmer.discount.promo, 1.0)
 
-    async def compute_pool_netspace(self, farmers: List[FarmerInfo]):
-        # TODO: Change this to farmer's region.
-        region = self.pool_config["region"].rstrip(string.digits)  # Strip ending integer (e.g. us1).
-        region_label = {
+    async def compute_pool_netspace(self, farmers: List[FarmerInfo], farmer_row_dict: Dict):
+        region_labels = {
             "us": "Americas",
             "asia": "Asia",
             "euro": "Europe"
         }
-        total_tib = sum(f.plot_size for f in farmers)
+        plot_sizes = {}
+        for region in region_labels:
+            total_tib = sum(
+                f.plot_size for f in farmers if farmer_row_dict[f.launcher_id]["region"] == region)
+            plot_sizes[region] = total_tib
+
         netspace = PoolInfo.Netspace(
             date=datetime_utcnow_iso(),
-            size=total_tib,
-            region=region_label[region]
+            size=plot_sizes
         )
         await self.store.update_pool_data("Netspace", netspace)
 
@@ -291,8 +292,9 @@ class PoolService(pool.Pool):
                 pool_info.pool_netspaces.append(netspace)
             pool_info.pool_netspaces = pool_info.pool_netspaces[-30:]  # Keep latest 30 days.
 
+            pool_netspace_byte = sum(netspace.size.values())
             pool_info.estimate_win_time = calculate_time_to_win(
-                byte_to_tebibyte(self.global_netspace_byte), netspace.size)
+                byte_to_tebibyte(self.global_netspace_byte), pool_netspace_byte)
 
         # Number coin win divide by total pool space.
         # TODO: Add this (may not be necessary).

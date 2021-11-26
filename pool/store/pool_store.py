@@ -49,7 +49,8 @@ class PoolStore(MysqlStore):
             row[10],
             True if row[11] == 1 else False,
             row[12],
-            row[13]
+            row[13],
+            row[14]
         )
 
     async def add_farmer_record(self, farmer_record: FarmerRecord):
@@ -57,8 +58,8 @@ class PoolStore(MysqlStore):
             await cursor.execute(
                 "INSERT INTO farmers (launcher_id, p2_singleton_puzzle_hash, delay_time, "
                 "delay_puzzle_hash, authentication_public_key, singleton_tip, singleton_tip_state,"
-                "points, difficulty, payout_instructions, is_pool_member) "
-                "VALUES(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                "points, difficulty, payout_instructions, is_pool_member, region) "
+                "VALUES(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (
                     farmer_record.launcher_id.hex(),
                     farmer_record.p2_singleton_puzzle_hash.hex(),
@@ -71,6 +72,7 @@ class PoolStore(MysqlStore):
                     str(farmer_record.difficulty),
                     farmer_record.payout_instructions,
                     int(farmer_record.is_pool_member),
+                    farmer_record.region
                 ),
             )
             await connection.commit()

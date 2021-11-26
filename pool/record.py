@@ -27,6 +27,7 @@ class FarmerRecord(Streamable):
     is_pool_member: bool  # If the farmer leaves the pool, this gets set to False
     xch: uint64
     discount: str
+    region: str
 
 
 @dataclass(frozen=True)

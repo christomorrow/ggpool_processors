@@ -2,7 +2,7 @@
 
 These data are populated by pool_service.py and served by ggpool_api_server/api_server.py.
 """
-from typing import List
+from typing import List, Dict
 from dataclasses import dataclass, field
 from dataclasses_json import dataclass_json
 import json
@@ -52,8 +52,7 @@ class PoolInfo:
     class Netspace(BaseData):
         """Total pool netspace at |date| (statistic and frontpage)."""
         date: str = ""  # Datetime of netspace estimation.
-        size: float = 0  #  Plot size (TiB/PiB)
-        region: str = ""  # Americas/Asia/Europe
+        size: dict = field(default_factory=dict)  # Region name (Americas/Asia/Europe) to plot size (TiB)
 
     @dataclass
     class FarmedBlock:

@@ -7,6 +7,7 @@ import time
 import traceback
 from typing import Dict, Callable, Optional, Tuple
 from unittest import mock
+import string
 
 import aiohttp
 import yaml
@@ -87,6 +88,7 @@ class PoolServer(Pool):
 
       self.host = self.pool_config["server"]["server_host"]
       self.port = int(self.pool_config["server"]["server_port"])
+      self.region = self.pool_config["region"].rstrip(string.digits)  # Strip ending integer (e.g. us1).
 
       # We target these many partials for this number of seconds. We adjust after receiving this many partials.
 
@@ -526,6 +528,7 @@ class PoolServer(Pool):
         p2_singleton_puzzle_hash = launcher_id_to_p2_puzzle_hash(
             request.payload.launcher_id, delay_time, delay_puzzle_hash
         )
+
         farmer_record = FarmerRecord(
             request.payload.launcher_id,
             p2_singleton_puzzle_hash,
@@ -539,7 +542,8 @@ class PoolServer(Pool):
             request.payload.payout_instructions,
             True,
             0,
-            "0"
+            "0",
+            self.region
         )
         await self.store.add_farmer_record(farmer_record)
         return PostFarmerResponse(self.welcome_message).to_json_dict()
