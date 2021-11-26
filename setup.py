@@ -18,7 +18,7 @@ setup(
     author_email="cphan408@gmail.com",
     description=("Chia Pool based on Chia Pool Reference"),
     license="Apache",
-    packages=setuptools.find_packages("pool", "pool.*"),
+    packages=setuptools.find_packages(),
     install_requires=["wheel", "chia-blockchain"],
     long_description=read("README.md"),
     classifiers=[
