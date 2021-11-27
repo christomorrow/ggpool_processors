@@ -100,7 +100,7 @@ class PartialProcessor(pool.Pool):
                 start_time = self.stat.start_time()
                 pending_partials, self.pending_partial_index = await self.store.get_pending_point_partials(
                     self.partial_confirmation_delay, self.pending_partial_index)
-                logging.debug("Pending partials: %s, %s", len(pending_partials), self.pending_partial_index)
+                self.logger.debug("Pending partials: %s, %s", len(pending_partials), self.pending_partial_index)
                 if pending_partials:
                     for partial in pending_partials:
                         asyncio.create_task(self.check_and_confirm_partial(partial))
@@ -136,13 +136,13 @@ class PartialProcessor(pool.Pool):
             if response is None or response["reverted"]:
                 async with self.store.lock:
                     self.invalid_partials.append(partial)
-                logging.debug(f"Partial SP/EOS reverted: {partial.sp_hash}")
+                self.logger.debug(f"Partial SP/EOS reverted: {partial.sp_hash}")
                 return
 
             # Now we know that the partial came on time, but also that the signage point / EOS is still in the
             # blockchain. We need to check for double submissions.
             if self.recent_points_added.get(partial.proof_of_space_hash):
-                logging.debug(f"Double signage point submitted for proof: {partial}")
+                self.logger.debug(f"Double signage point submitted for proof: {partial}")
                 return
             self.recent_points_added.put(partial.proof_of_space_hash, uint64(1))
 
@@ -152,12 +152,12 @@ class PartialProcessor(pool.Pool):
             ] = await self.node.get_and_validate_singleton_state(partial.launcher_id)
 
             if singleton_state_tuple is None:
-                logging.debug(f"Invalid singleton {partial.launcher_id}")
+                self.logger.debug(f"Invalid singleton {partial.launcher_id}")
                 return
 
             _, _, is_member = singleton_state_tuple
             if not is_member:
-                logging.debug(f"Singleton is not assigned to this pool")
+                self.logger.debug(f"Singleton is not assigned to this pool")
                 return
 
             farmer_record: Optional[FarmerRecord] = await self.store.get_farmer_record(partial.launcher_id)
@@ -166,7 +166,7 @@ class PartialProcessor(pool.Pool):
                 await self.test.failed(error_msg)
                 raise Exception(error_msg)
             if not farmer_record.is_pool_member:
-                logging.debug(f"Farmer is not a pool member.")
+                self.logger.debug(f"Farmer is not a pool member.")
                 return
 
             # Use store lock to serialize |self.all_farmer_partials| update.
@@ -179,7 +179,7 @@ class PartialProcessor(pool.Pool):
                     self.all_farmer_partials[launcher_id] = [(now_time, partial.points_received)]
 
                 self.valid_partials.append(partial)
-                logging.debug(
+                self.logger.debug(
                     f"Confirmed {partial.points_received} points for farmer "
                     f"{farmer_record.launcher_id}."
                 )
@@ -234,7 +234,7 @@ class PartialProcessor(pool.Pool):
                     coin is not None)
 
                 if not coin:
-                    logging.debug(f"No coin to distribute: Skipping payout.")
+                    self.logger.debug(f"No coin to distribute: Skipping payout.")
                     continue
 
                 if coin.coin_hash in self.distributed_coin_hashes:
@@ -274,7 +274,7 @@ class PartialProcessor(pool.Pool):
                             pool_fee / (10 ** 12))
                         payout_list.append((xch_payout_amount, block_reward.to_json(), launcher_id))
 
-                        logging.debug(f"Paying farmer {xch_payout_amount}. Discounted fee: {pool_fee}.")
+                        self.logger.debug(f"Paying farmer {xch_payout_amount}. Discounted fee: {pool_fee}.")
 
                 logging.info(f"Total pool fee collected (after discount) (includes blockchain fee)"
                              f"{pool_fee_total  / (10 ** 12)}")

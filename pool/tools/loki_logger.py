@@ -22,9 +22,10 @@ def enable_logging(pool_config: str, hostname: str, job: str, mode: str):
         version="1",
     )
     logging.basicConfig()
-    logger = logging.getLogger()
+    logger = logging.getLogger("loki")
+    logger.setLevel(logging.INFO)
     logger.addHandler(handler)
-    logging.info("Loki logging enabled.")
+    logger.info("Loki logging enabled.")
 
 
 def stop_logger():
@@ -32,7 +33,7 @@ def stop_logger():
 
     Specifically called at the end of program to avoid threading exception.
     """
-    logger = logging.getLogger()
+    logger = logging.getLogger("loki")
     for handler in logger.handlers:
         if type(handler) is logging_loki.LokiQueueHandler:
             handler.flush()

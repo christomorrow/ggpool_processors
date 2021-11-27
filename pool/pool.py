@@ -53,6 +53,7 @@ class Pool:
         self.pool_config_timestamp = 0
         self.args, _ = parser.parse_known_args()
         self.process_name = re.sub(r'(?<!^)(?=[A-Z])', '_', self.__class__.__name__)
+        self.logger = logging.getLogger("loki")
 
     async def start(self):
         db_name = "chia" if self.args.mode == "prod" else "chia_staging"
@@ -99,10 +100,9 @@ class Pool:
     def update_log_level(self):
         """Update log level from config."""
         level = logging.getLevelName(self.pool_config["log_level"].upper())
-        logger = logging.getLogger()
+        logger = logging.getLogger("loki")
         logger.setLevel(level)
-        for handler in logger.handlers:
-            handler.setLevel(level)
+        logging.getLogger().setLevel(level)  # Root logger.
 
     async def load_pool_configs(self, is_first_load: bool):
         """Loads config from database if there are any recent modification."""
@@ -149,8 +149,6 @@ class Pool:
 
 
 async def start_pool_processor(processor_cls: Type[Pool]):
-    # If you want to log to a file: use filename='example.log', encoding='utf-8'
-    logging.basicConfig(level=logging.DEBUG)
     blockchain_config = load_config(DEFAULT_ROOT_PATH, "config.yaml")
     overrides = blockchain_config["network_overrides"]["constants"][blockchain_config["selected_network"]]
     constants: ConsensusConstants = DEFAULT_CONSTANTS.replace_str_to_bytes(**overrides)

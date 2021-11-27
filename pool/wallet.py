@@ -35,7 +35,6 @@ from chia.full_node.signage_point import SignagePoint
 from chia.types.end_of_slot_bundle import EndOfSubSlotBundle
 from chia.types.blockchain_format.sized_bytes import bytes32
 from chia.util.lru_cache import LRUCache
-from chia.util.chia_logging import initialize_logging
 from chia.wallet.transaction_record import TransactionRecord
 from chia.pools.pool_puzzles import get_most_recent_singleton_coin_from_coin_spend
 

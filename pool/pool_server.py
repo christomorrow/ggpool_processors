@@ -126,8 +126,8 @@ class PoolServer(Pool):
 
     def setup_mock(self):
         # TODO: move to rpc_pool?
-        mock.patch.object(util, 'check_authentication_token', return_value=None).start()
-        mock.patch.object(node.Node, 'get_recent_signage_point_or_eos',
+        mock.patch.object(util, "check_authentication_token", return_value=None).start()
+        mock.patch.object(node.Node, "get_recent_signage_point_or_eos",
                           new=self.node.get_recent_signage_point_or_eos_mock).start()
 
     async def put_pending_point_partials_loop(self):
@@ -306,7 +306,7 @@ class PoolServer(Pool):
         post_farmer_response = await self.add_farmer(
             post_farmer_request, post_metadata_from_request(request_obj))
 
-        logging.debug(
+        self.logger.debug(
             f"post_farmer response {post_farmer_response}, "
             f"launcher_id: {post_farmer_request.payload.launcher_id.hex()}",
         )
@@ -356,7 +356,7 @@ class PoolServer(Pool):
         put_farmer_response = await self.update_farmer(put_farmer_request,
                                                        post_metadata_from_request(request_obj))
 
-        logging.debug(
+        self.logger.debug(
             f"put_farmer response {put_farmer_response}, "
             f"launcher_id: {put_farmer_request.payload.launcher_id.hex()}",
         )
@@ -419,7 +419,7 @@ class PoolServer(Pool):
 
         post_partial_response = await self.process_partial(partial, farmer_record, uint64(int(start_time)))
 
-        logging.debug(
+        self.logger.debug(
             f"post_partial response {post_partial_response}, time: {time.time() - start_time} "
             f"launcher_id: {request['payload']['launcher_id']}"
         )
@@ -458,7 +458,7 @@ class PoolServer(Pool):
                 f"Failed to verify signature {signature} for launcher_id {launcher_id.hex()}.",
             )
 
-        logging.debug(f"Login successful for launcher_id: {launcher_id.hex()}")
+        self.logger.debug(f"Login successful for launcher_id: {launcher_id.hex()}")
         response = {}
         if farmer_record is not None:
             response["farmer_record"] = farmer_record
@@ -617,7 +617,7 @@ class PoolServer(Pool):
             await asyncio.sleep(self.farmer_update_cooldown_seconds)
             await self.store.update_farmer_record(FarmerRecord.from_json_dict(farmer_dict), metadata)
             self.farmer_update_blocked.remove(launcher_id)
-            logging.debug(f"Updated farmer: {response_dict}")
+            self.logger.debug(f"Updated farmer: {response_dict}")
 
         self.farmer_update_blocked.add(launcher_id)
         asyncio.create_task(update_farmer_later())
@@ -641,13 +641,13 @@ class PoolServer(Pool):
         if not valid_sig:
             error_msg = f"The aggregate signature is invalid {partial.aggregate_signature}."
             await self.test.failed(error_msg)
-            logging.debug(error_msg)
+            self.logger.debug(error_msg)
             return error_dict(PoolErrorCode.INVALID_SIGNATURE, error_msg)
 
         if partial.payload.proof_of_space.pool_contract_puzzle_hash != farmer_record.p2_singleton_puzzle_hash:
             error_msg = f"Invalid pool contract puzzle hash {partial.payload.proof_of_space.pool_contract_puzzle_hash}."
             await self.test.failed(error_msg)
-            logging.debug(error_msg)
+            self.logger.debug(error_msg)
             return error_dict(PoolErrorCode.INVALID_P2_SINGLETON_PUZZLE_HASH, error_msg)
 
         start_time = self.stat.start_time()
@@ -661,7 +661,7 @@ class PoolServer(Pool):
         if response is None or response["reverted"]:
             error_msg = f"Did not find signage point or EOS {partial.payload.sp_hash}, {response}"
             await self.test.failed(error_msg)
-            logging.debug(error_msg)
+            self.logger.debug(error_msg)
             return error_dict(PoolErrorCode.NOT_FOUND, error_msg)
         node_time_received_sp = response["time_received"]
 
@@ -670,7 +670,7 @@ class PoolServer(Pool):
 
         if time_received_partial - node_time_received_sp > self.partial_time_limit:
             await self.test.failed("PoolErrorCode.TOO_LATE")
-            logging.debug("PoolErrorCode.TOO_LATE")
+            self.logger.debug("PoolErrorCode.TOO_LATE")
             return error_dict(
                 PoolErrorCode.TOO_LATE,
                 f"Received partial in {time_received_partial - node_time_received_sp}. "
@@ -691,7 +691,7 @@ class PoolServer(Pool):
         if quality_string is None:
             error_msg = f"Invalid proof of space {partial.payload.sp_hash}."
             await self.test.failed(error_msg)
-            logging.debug(error_msg)
+            self.logger.debug(error_msg)
             return error_dict(PoolErrorCode.INVALID_PROOF, error_msg)
 
         current_difficulty = farmer_record.difficulty
@@ -707,7 +707,7 @@ class PoolServer(Pool):
             error_msg = (f"Proof of space has required iters {required_iters}, "
                          "too high for difficulty " f"{current_difficulty}.")
             await self.test.failed(error_msg)
-            logging.debug(error_msg)
+            self.logger.debug(error_msg)
             return error_dict(PoolErrorCode.PROOF_NOT_GOOD_ENOUGH, error_msg)
 
         await self.pending_point_partials.put((partial, current_difficulty))

@@ -154,7 +154,7 @@ class PaymentProcessor(pool.Pool):
                     await self.pending_payments.put(payment_targets)
                     continue
 
-                logging.debug(f"Transaction: {transaction}")
+                self.logger.debug(f"Transaction: {transaction}")
 
                 peak_height = await self.node.get_peak_height()
                 while (
@@ -164,11 +164,11 @@ class PaymentProcessor(pool.Pool):
                     start_time = self.stat.start_time()
                     transaction = await self.wallet.get_transaction(transaction.name)
                     peak_height = await self.node.get_peak_height()
-                    logging.debug(f"Waiting for transaction to obtain {self.confirmation_security_threshold} confirmations")
+                    self.logger.debug(f"Waiting for transaction to obtain {self.confirmation_security_threshold} confirmations")
                     if not transaction.confirmed:
-                        logging.debug(f"Not confirmed. In mempool? {transaction.is_in_mempool()}")
+                        self.logger.debug(f"Not confirmed. In mempool? {transaction.is_in_mempool()}")
                     else:
-                        logging.debug(f"Confirmations: {peak_height - transaction.confirmed_at_height}")
+                        self.logger.debug(f"Confirmations: {peak_height - transaction.confirmed_at_height}")
                     await self.stat.add("submit_payment_loop.get_transaction", start_time, count=len(payment_targets))
                     await asyncio.sleep(10)
 

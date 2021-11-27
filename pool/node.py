@@ -42,7 +42,6 @@ from chia.full_node.signage_point import SignagePoint
 from chia.types.end_of_slot_bundle import EndOfSubSlotBundle
 from chia.types.blockchain_format.sized_bytes import bytes32
 from chia.util.lru_cache import LRUCache
-from chia.util.chia_logging import initialize_logging
 from chia.wallet.transaction_record import TransactionRecord
 from chia.types.blockchain_format.vdf import VDFInfo
 from chia.full_node.signage_point import SignagePoint
@@ -229,20 +228,20 @@ class Node:
         # Validate state of the singleton
         is_pool_member = True
         if singleton_tip_state.target_puzzle_hash != self.default_target_puzzle_hash:
-            logging.debug(
+            self.logger.debug(
                 f"Wrong target puzzle hash: {singleton_tip_state.target_puzzle_hash} for launcher_id {launcher_id}"
             )
             is_pool_member = False
         elif singleton_tip_state.relative_lock_height != self.relative_lock_height:
-            logging.debug(
+            self.logger.debug(
                 f"Wrong relative lock height: {singleton_tip_state.relative_lock_height} for launcher_id {launcher_id}"
             )
             is_pool_member = False
         elif singleton_tip_state.version != POOL_PROTOCOL_VERSION:
-            logging.debug(f"Wrong version {singleton_tip_state.version} for launcher_id {launcher_id}")
+            self.logger.debug(f"Wrong version {singleton_tip_state.version} for launcher_id {launcher_id}")
             is_pool_member = False
         elif singleton_tip_state.state == PoolSingletonState.SELF_POOLING.value:
-            logging.debug(f"Invalid singleton state {singleton_tip_state.state} for launcher_id {launcher_id}")
+            self.logger.debug(f"Invalid singleton state {singleton_tip_state.state} for launcher_id {launcher_id}")
             is_pool_member = False
         elif singleton_tip_state.state == PoolSingletonState.LEAVING_POOL.value:
             coin_record: Optional[CoinRecord] = await self.get_coin_record_by_name(
@@ -251,7 +250,7 @@ class Node:
             assert coin_record is not None
             peak_height = await self.get_peak_height()
             if peak_height - coin_record.confirmed_block_index > self.relative_lock_height:
-                logging.debug(f"launcher_id {launcher_id} got enough confirmations to leave the pool")
+                self.logger.debug(f"launcher_id {launcher_id} got enough confirmations to leave the pool")
                 is_pool_member = False
 
         if farmer_rec is not None and (
@@ -261,7 +260,7 @@ class Node:
             # This means the singleton has been changed in the blockchain (either by us or someone else). We
             # still keep track of this singleton if the farmer has changed to a different pool, in case they
             # switch back.
-            logging.debug(f"Updating singleton state for {launcher_id}")
+            self.logger.debug(f"Updating singleton state for {launcher_id}")
             await self.store.update_singleton(
                 launcher_id, buried_singleton_tip, buried_singleton_tip_state, is_pool_member
             )
