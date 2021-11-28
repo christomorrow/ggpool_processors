@@ -172,7 +172,7 @@ class PaymentProcessor(pool.Pool):
                     await self.stat.add("submit_payment_loop.get_transaction", start_time, count=len(payment_targets))
                     await asyncio.sleep(10)
 
-                await self.store.update_payment_status(payment_targets, True, transaction.confirmed_at_height)
+                await self.store.update_payment_status(payment_targets, True, transaction)
                 logging.info("Successfully confirmed %s payments.", len(payment_targets))
                 await self.test.passed()
 

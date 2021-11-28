@@ -19,6 +19,7 @@ from chia.util.ints import uint64, uint32
 from chia.types.blockchain_format.coin import Coin
 from chia.types.blockchain_format.sized_bytes import bytes32
 from chia.types.coin_record import CoinRecord
+from chia.wallet.transaction_record import TransactionRecord
 
 from ..record import (
     FarmerRecord, PendingPartialRecord, CollectedCoinRecord, FarmerPointRecord,
@@ -212,21 +213,21 @@ class PoolStore(MysqlStore):
             await connection.commit()
             return batch_id
 
-    async def update_payment_status(self, payment_targets: List, is_confirmed: bool, confirmed_block: uint32=None):
+    async def update_payment_status(self, payment_targets: List, is_confirmed: bool, transaction: TransactionRecord):
         async with self.pool() as (connection, cursor):
-            launcher_ids = [target["launcher_id"] for target in payment_targets if "launcher_id" in target]
             batch_id = payment_targets[0].get("batch_id")
+            pool_fee_id = payment_targets[0].get("pool_fee_id")
             if batch_id:
+                launcher_ids = [target["launcher_id"] for target in payment_targets if "launcher_id" in target]
                 await cursor.execute(
-                    "UPDATE payouts SET is_confirmed=%s, confirmed_block=%s WHERE batch_id=%s",
-                    (int(is_confirmed), str(confirmed_block), batch_id))
-            else:
-                pool_fee_ids = [target["pool_fee_id"] for target in payment_targets if "pool_fee_id" in target]
-                logging.warning("UPDATE_PAYMENT_STATUS %s", pool_fee_ids)
-                if pool_fee_ids:
-                    await cursor.execute(
-                        f'UPDATE pool_fee_payouts SET is_confirmed=%s, confirmed_block=%s WHERE id IN ({"%s," * (len(pool_fee_ids) - 1)}%s)',
-                        [int(is_confirmed), str(confirmed_block)] + pool_fee_ids)
+                    "UPDATE payouts SET is_confirmed=%s, confirmed_block=%s, coin_hash=%s WHERE batch_id=%s",
+                    (int(is_confirmed), str(transaction.confirmed_at_height),
+                    transaction.to_puzzle_hash.hex(), batch_id))
+            elif pool_fee_id:
+                await cursor.execute(
+                    "UPDATE pool_fee_payouts SET is_confirmed=%s, confirmed_block=%s, coin_hash=%s "
+                    "WHERE id=%s", (int(is_confirmed), str(transaction.confirmed_at_height),
+                    transaction.to_puzzle_hash.hex(), pool_fee_id))
 
     async def confirm_partials(self, partials: List[PendingPartialRecord]):
         partial_ids = [str(partial.id) for partial in partials]
@@ -360,6 +361,8 @@ class PoolStore(MysqlStore):
             await connection.commit()
 
     async def add_pool_fee(self, xch: uint64):
+        if xch == 0:
+            return
         async with self.pool() as (connection, cursor):
             await cursor.execute(
                 "SELECT id from pool_fee_payouts WHERE is_confirmed != 1")

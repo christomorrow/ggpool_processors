@@ -16,7 +16,6 @@ import traceback
 import signal
 from pathlib import Path
 from typing import Dict, Optional, Set, List, Tuple, Callable, Type
-import pprint
 
 from .store.pool_store import PoolStore
 from .live_test_case import LiveTest, LiveStat, Level
@@ -156,7 +155,7 @@ class Launcher:
             logging.info("Node already started.")
         else:
             result = await self.chia_command("chia start node", run_init=True, background=True)
-            if ("chia_full_node: started" in result or "Already running" in result):
+            if "chia_full_node: started" in result or "Already running" in result:
                 # TODO: Report successful/fail node start in loop below.
                 logging.info("Node started.")
         await self.store.update_process_status("node", "started", self.ip_address)
@@ -208,7 +207,7 @@ class Launcher:
 
         logged_in = False
         while not exit_event.is_set():
-            await asyncio.sleep(10)
+            await asyncio.sleep(30)
             try:
                 if not logged_in:
                     response = await rpc_client.log_in_and_skip(self.pool_config["wallet_fingerprint"])
