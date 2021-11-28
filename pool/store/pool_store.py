@@ -79,6 +79,7 @@ class PoolStore(MysqlStore):
             await connection.commit()
 
     async def update_farmer_record(self, farmer_record: FarmerRecord):
+        # TODO: Only update fields that changed.
         async with self.pool() as (connection, cursor):
             await cursor.execute(
                 "UPDATE farmers SET "
@@ -90,7 +91,8 @@ class PoolStore(MysqlStore):
                 "singleton_tip_state=%s, "
                 "difficulty=%s, "
                 "payout_instructions=%s, "
-                "is_pool_member=%s "
+                "is_pool_member=%s,"
+                "region=%s,"
                 "WHERE launcher_id=%s",
                 (
                     farmer_record.p2_singleton_puzzle_hash.hex(),
@@ -102,7 +104,8 @@ class PoolStore(MysqlStore):
                     str(farmer_record.difficulty),
                     farmer_record.payout_instructions,
                     int(farmer_record.is_pool_member),
-                    farmer_record.launcher_id.hex(),
+                    farmer_record.region,
+                    farmer_record.launcher_id.hex()
                 ),
             )
             await connection.commit()

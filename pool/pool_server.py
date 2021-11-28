@@ -171,11 +171,11 @@ class PoolServer(Pool):
         returns a JSON response with the following data:
         ```json
         {
-            "description": "(example) The Reference Pool allows you to pool with low fees, paying out daily using Chia.",
+            "description": "The Chia official protocol pool.",
             "fee": 0.01,
             "logo_url": "https://www.chia.net/img/chia_logo.svg",
             "minimum_difficulty": 10,
-            "name": "The Reference Pool",
+            "name": "GGPool",
             "protocol_version": 1,
             "relative_lock_height": 100,
             "target_puzzle_hash": "0x344587cf06a39db471d2cc027504e8688a0a67cce961253500c956c73603fd58",
@@ -612,6 +612,7 @@ class PoolServer(Pool):
             response_dict["suggested_difficulty"] = is_new_value
             if is_new_value:
                 farmer_dict["difficulty"] = request.payload.suggested_difficulty
+        farmer_dict["region"] = self.region
 
         async def update_farmer_later():
             await asyncio.sleep(self.farmer_update_cooldown_seconds)
@@ -748,7 +749,6 @@ class PoolServer(Pool):
             "partial": partial.to_json_dict()
         }
         update_json_file("test_partials.json", test_partials, is_update=False)
-
 
 
 async def start_pool_server():
