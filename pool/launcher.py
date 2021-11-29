@@ -37,6 +37,11 @@ parser = argparse.ArgumentParser(description='Run pool launcher.')
 parser.add_argument('--mode', type=str, default="test", choices=["test", "sim", "prod"],
                     help='Mode to run.  Default None for test mode.')
 
+PROCESS_PATHS = {
+    "default": [".", "pool"],
+    "api_server":  ["~/ggpool_api_server/", "server"],
+}
+
 
 class Launcher:
 
@@ -249,14 +254,16 @@ class Launcher:
 
     async def pool_process_loop(self, process_name: str,  exit_event: asyncio.Event):
         """Start up a pool process and monitor its execution."""
+        process_paths = PROCESS_PATHS.get(process_name, PROCESS_PATHS["default"])
+        cwd = os.path.expanduser(process_paths[0])
+        module = process_paths[1]
         args = [
-            "./venv/bin/python",
+            cwd + "/venv/bin/python",
             "-m",
-            "pool." + process_name,
-            "--mode",
+            module + "." + process_name,
             self.args.mode
         ]
-        process = await asyncio.create_subprocess_exec(*args)
+        process = await asyncio.create_subprocess_exec(*args, cwd=cwd)
         logging.debug("Executing command: %s, pid=%s" % (" ".join(args), process.pid))
         await self.store.update_process_status(process_name, "started")
 

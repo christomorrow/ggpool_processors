@@ -47,6 +47,12 @@ function blockchain {
 }
 
 function ggpool {
+    eval `ssh-agent -s`
+    chmod 600 ~/.ssh/ggpool_processors
+    chmod 600 ~/.ssh/ggpool_api_server
+    ssh-add ~/.ssh/ggpool_processors
+    ssh-add ~/.ssh/ggpool_api_server
+
     local release=${command_args[1]}
     chmod +x ./scripts/install_ggpool_processors.sh
     ./scripts/install_ggpool_processors.sh "$release"

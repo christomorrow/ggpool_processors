@@ -10,7 +10,7 @@ pool_fee: 0.01
 home_page: /var/www/us1.ggpool.org/html/static/
 server:
   server_host: 127.0.0.1
-  server_port: 8080
+  server_port: 8081
   server_ssl_crt: /etc/letsencrypt/live/ggpool.org/fullchain.pem
   server_ssl_key: /etc/letsencrypt/live/ggpool.org/privkey.pem
 

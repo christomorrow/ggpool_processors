@@ -15,20 +15,19 @@ set -e
 
 release=$1
 
-if [ ! -f ~/.ssh/github ]; then
-    echo "ssh key ~/.ssh/github not found." && exit 1
+if [ ! -f ~/.ssh/ggpool_frontend ]; then
+    echo "ssh key ~/.ssh/ggpool_frontend not found." && exit 1
 fi
-chmod 600 ~/.ssh/github
+if [ -z "$release" ]; then
+    release="master"
+fi
 # Install in home directory.
 pushd ~/
 
 echo "Checking out source."
 work_dir=$(mktemp -d)
 
-if [ -z "$release" ]; then
-    release="main"
-fi
-git clone "$GITHUB_PROJECT" --config core.sshCommand="ssh -i ~/.ssh/github" --branch "$release" "$work_dir"
+git clone "$GITHUB_PROJECT" --config core.sshCommand="ssh -i ~/.ssh/ggpool_frontend" --branch "$release" "$work_dir"
 
 shopt -s dotglob nullglob  # Also move hidden files.
 if [ -d "$PROJECT_DIR" ]; then
