@@ -23,7 +23,7 @@ class ApiProtocolTest(unittest.TestCase):
         }
         info = FarmerInfo(
             launcher_id="hello_world_id",
-            plot_sizes=[FarmerInfo.PlotSize(**plot_size)]
+            plot_sizes=[FarmerInfo.Harvester.PlotSize(**plot_size)]
         )
         json_info = info.to_json()
 

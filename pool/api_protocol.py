@@ -104,13 +104,6 @@ class FarmerInfo:
         promo: float  = 0  # Decimal percent promotional discount
 
     @dataclass
-    class PlotSize:
-        """Estimated farmer farm size."""
-        date: str  # Datetime of plot size estimation.
-        size: float  #  Plot size (TiB)
-        average: float  # Average plot size (TiB/PiB)
-
-    @dataclass
     class Share:
         """Total points for a farmer."""
         point: int  # Total farmer points earned from submitted partials for one hour.
@@ -133,13 +126,6 @@ class FarmerInfo:
         hash: str = ""  # Block hash.
 
     @dataclass
-    class Partial:
-        """Reward to farmer for a block."""
-        date: str  #  Block win datetime.
-        point: int  # Total farmer points earned from submitted this partial.
-        valid: bool  # Whether this partial was valid or reverted.
-
-    @dataclass
     class Payout:
         """A payout record to this farmer"""
         date: str  #Block number.
@@ -148,6 +134,35 @@ class FarmerInfo:
         block: int  # Block number.
         duration: int  # seconds since last payout.
         amount: float  # XCH payout amount that was sent to farmer's wallet.
+
+    @dataclass
+    class Harvester:
+        """Data for a single harvester."""
+
+        @dataclass
+        class PlotSize:
+            """Estimated farmer farm size."""
+            date: str  # Datetime of plot size estimation.
+            size: float  #  Plot size (TiB)
+            average: float  # Average plot size (TiB/PiB)
+
+        @dataclass
+        class Partial:
+            """Reward to farmer for a block."""
+            date: str  #  Block win datetime.
+            point: int  # Total farmer points earned from submitted this partial.
+            valid: bool  # Whether this partial was valid or reverted.
+
+        harvester_id: str = ""  # Hex string ID of this harvester.
+        alias: str = ""  # User defined alias name for this harvester.
+        plot_size: float = 0  # The avaverage space size for this harvester in TiB.
+        plot_sizes: List[PlotSize] = field(default_factory=list)
+        valid_partial: int = 0  # Number of valid partials.
+        invalid_partial: int = 0  # Number of invalid partials.
+        last_seen: str = ""  # Last seen datetime.
+        online: bool = False
+        # List of x number of partials sent by this farmer.
+        partials: List[Partial] = field(default_factory=list)
 
     # Unique farmer ID provided by farmer client.
     launcher_id: str = ""
@@ -166,8 +181,8 @@ class FarmerInfo:
     total_paid_xch: float = 0
     # Number of block this farmer found thus far.  Each block = 2 coins.
     num_found_block: int = 0
-    # Number of harvesters submitting partials.
-    num_harvester: int = 0  # TODO: Test and calculate this.
+
+    # TODO: Remove num_harvester.
 
     # The following are calculated in pool_service.py.  These attributes are from
     # chia.farmers.statistics database json value.
@@ -182,12 +197,10 @@ class FarmerInfo:
     # List of last x shares (base on how often we do calculation) for one week.
     # Used to graph shares per hour.
     shares: List[Share] = field(default_factory=list)
-    # List of x number of partials sent by this farmer.
-    partials: List[Partial] = field(default_factory=list)
+
     # List of payouts made to this farmer.
     payouts: List[Payout] = field(default_factory=list)
-    # List of last x hours plot estimated size.
-    plot_sizes: List[PlotSize] = field(default_factory=list)
+
     plot_size: float = 0  # Current user plot size in TiB.
     # List of block found by farmer.
     found_blocks: List[FoundBlock] = field(default_factory=list)
@@ -195,6 +208,8 @@ class FarmerInfo:
     discount: Discount = Discount()
     # Farmer's rank based on points with 0 being first rank.
     rank: int = 0
+    # List of harvesters summary (used in listing harvesters table).
+    harvesters: List[Harvester] = field(default_factory=list)
 
 
 def name_to_cls():

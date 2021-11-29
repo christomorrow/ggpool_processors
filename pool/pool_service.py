@@ -111,13 +111,14 @@ class PoolService(pool.Pool):
 
     async def compute_farmer_statistics_loop(self):
         """Periodically compute farmer statistics."""
-        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=120, first_run=self.first_run)
+        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=60, first_run=self.first_run)
         timestamps = await self.store.get_pool_data("StatisticTimestamps")
         if not timestamps:
             days_ago = datetime.utcnow() - timedelta(days = 30)
             timestamps = StatisticTimestamps(days_ago, days_ago)
         update_farmer_discount_watch = StopWatch(mins=30, first_run=self.first_run)
-
+        update_harvester_data_watch = StopWatch(mins=5, first_run=self.first_run)
+        harvester_data = {}
         while not await exit_watcher.is_set():
             try:
                 farmers, farmer_row_dict = await self.store.get_all_farmer_data()
@@ -128,14 +129,21 @@ class PoolService(pool.Pool):
                 farmer_ranks = dict((f.launcher_id, i) for i, f in enumerate(farmers))
                 promotions = await self.store.get_available_promotions()
 
+                if update_harvester_data_watch.expired():
+                    harvester_data = await self.store.get_harvester_data()
+
                 for farmer in farmers:
                     self.compute_farmer_statistics(
                         farmer,
                         global_points,
-                        partials.get(farmer.launcher_id, []),
                         payouts.get(farmer.launcher_id, []),
                         farmer_row_dict[farmer.launcher_id],
                         farmer_ranks[farmer.launcher_id])
+                    self.compute_harvester_info(
+                        farmer,
+                        partials.get(farmer.launcher_id, {}),
+                        harvester_data.get(farmer.launcher_id, {}))
+
 
                 await self.compute_leaderboard_info(farmers)  # Done after compute_farmer_statistics.
                 await self.compute_pool_netspace(farmers, farmer_row_dict)
@@ -154,35 +162,6 @@ class PoolService(pool.Pool):
                 error_msg = self.print_loop_error(e)
                 await self.test.failed(error_msg)
 
-    def compute_farmer_discounts(self, farmers: List[FarmerInfo], farmer_discounts: Dict,
-                                 promotions: List[promotion_record.FeeDiscount]):
-        max_discount = 0.15  # Both for rank and tenure.
-        rank_discount_range = 1000.0  # The max rank that receives discount.
-        tenure_discount_range = 360.0  # Number of days.
-        date_now = datetime_utcnow()
-        decimal_place = 4
-        promo_discount = sum(
-            [p.get() for p in promotions if isinstance(p, promotion_record.FeeDiscount)])
-
-        for farmer in farmers:
-            farmer.discount.promo = promo_discount
-            if farmer.rank < rank_discount_range:
-                # Calculates rank discount linearly over |rank_discount_range|.
-                farmer.discount.rank = round(
-                    ((rank_discount_range - farmer.rank) / rank_discount_range) * max_discount,
-                    decimal_place)
-            else:
-                farmer.discount.rank = 0
-
-            # Tenure discount is linearly disitrubted over |tenure_discount_range|.
-            elapse_days = (date_now - dateutil_parser.parse(farmer.date)).days
-            tenure_days = min(tenure_discount_range, elapse_days)
-            farmer.discount.tenure = round(
-                (tenure_days / tenure_discount_range) * max_discount, decimal_place)
-
-            farmer_discounts[farmer.launcher_id] = min(
-                farmer.discount.tenure + farmer.discount.rank + farmer.discount.promo, 1.0)
-
     async def compute_pool_netspace(self, farmers: List[FarmerInfo], farmer_row_dict: Dict):
         region_labels = {
             "us": "Americas",
@@ -200,59 +179,6 @@ class PoolService(pool.Pool):
             size=plot_sizes
         )
         await self.store.update_pool_data("Netspace", netspace)
-
-    def compute_farmer_statistics(self, farmer, global_points, partials, payouts, row_dict, rank):
-        farmer.rank = rank
-        farmer.share_percent = (farmer.points / float(global_points)) * 100
-
-        farmer.shares.append(FarmerInfo.Share(farmer.points, farmer.share_percent))
-        farmer.shares = farmer.shares[-50:]  # Keep last 50 shares.
-
-        partial_dates = set(p.date for p in partials)
-        farmer.partials = [p for p in farmer.partials if p.date not in partial_dates]
-        farmer.partials.extend(partials)
-        farmer.partials = farmer.partials[-50:]  # Keep 50 partials.
-
-        payout_dates = set(p.date for p in payouts)
-        farmer.payouts = [p for p in farmer.payouts if p.date not in payout_dates]
-        farmer.payouts.extend(payouts)
-        # TODO: Update payout.duration if duration = 0
-        # duration = int((row[1] - time_now).total_seconds()) if time_now else 0
-        farmer.payouts = farmer.payouts[-50:]  # Keep 50 payouts.
-
-        block_reward = FarmerInfo.BlockReward.from_json(row_dict["block_reward"])
-        if block_reward.block:
-            if farmer.block_rewards:
-                if block_reward.newer(farmer.block_rewards[-1]):
-                    farmer.block_rewards.append(block_reward)
-            else:
-                farmer.block_rewards.append(block_reward)
-            farmer.block_rewards = farmer.block_rewards[-50:]  # Keep 50 block rewards.
-
-        farmer.day_earning_xch = sum(
-            r.reward for r in farmer.block_rewards if within_24_hour(r.date))
-
-        if len(farmer.partials) < 2:
-            farmer.plot_size = 0
-        else:
-            # Edge cases or simulation run where two partials has the same timestamp.
-            time_period_secs = max(date_difference_seconds(
-                farmer.partials[0].date, farmer.partials[-1].date), 1)
-            total_point = sum(p.point for p in farmer.partials)
-            farmer.plot_size = calculate_farmer_netspace(total_point, time_period_secs)
-        average = statistics.mean(
-            [p.size for p in farmer.plot_sizes]) if farmer.plot_sizes else farmer.plot_size
-        farmer.plot_sizes.append(FarmerInfo.PlotSize(datetime_utcnow_iso(), farmer.plot_size, average))
-        farmer.plot_sizes = farmer.plot_sizes[-50:]  # 50 * 2 minute poll interval = 100 minutes span.
-
-        found_block = FarmerInfo.FoundBlock.from_json(row_dict["found_block"])
-        if found_block.block:
-            if farmer.found_blocks:
-                if found_block.block > farmer.found_blocks[-1].block:
-                    farmer.found_blocks.append(found_block)
-            else:
-                farmer.found_blocks.append(found_block)
-            farmer.found_blocks = farmer.found_blocks[-50:]
 
     async def compute_global_info(self, pool_data):
         global_info = pool_data.get("GlobalInfo")
@@ -316,14 +242,132 @@ class PoolService(pool.Pool):
             )
         await self.store.update_pool_data("Leaderboard", leaderboard)
 
+    def compute_farmer_statistics(self, farmer, global_points, payouts, row_dict, rank):
+        farmer.rank = rank
+        farmer.share_percent = (farmer.points / float(global_points)) * 100
+
+        farmer.shares.append(FarmerInfo.Share(farmer.points, farmer.share_percent))
+        farmer.shares = farmer.shares[-50:]  # Keep last 50 shares.
+
+        payout_dates = set(p.date for p in payouts)
+        farmer.payouts = [p for p in farmer.payouts if p.date not in payout_dates]
+        farmer.payouts.extend(payouts)
+        # TODO: Update payout.duration if duration = 0
+        # duration = int((row[1] - time_now).total_seconds()) if time_now else 0
+        farmer.payouts = farmer.payouts[-50:]  # Keep 50 payouts.
+
+        block_reward = FarmerInfo.BlockReward.from_json(row_dict["block_reward"])
+        if block_reward.block:
+            if farmer.block_rewards:
+                if block_reward.newer(farmer.block_rewards[-1]):
+                    farmer.block_rewards.append(block_reward)
+            else:
+                farmer.block_rewards.append(block_reward)
+            farmer.block_rewards = farmer.block_rewards[-50:]  # Keep 50 block rewards.
+
+        farmer.day_earning_xch = sum(
+            r.reward for r in farmer.block_rewards if within_24_hour(r.date))
+
+        found_block = FarmerInfo.FoundBlock.from_json(row_dict["found_block"])
+        if found_block.block:
+            if farmer.found_blocks:
+                if found_block.block > farmer.found_blocks[-1].block:
+                    farmer.found_blocks.append(found_block)
+            else:
+                farmer.found_blocks.append(found_block)
+            farmer.found_blocks = farmer.found_blocks[-50:]
+
+    def compute_harvester_info(self, farmer, harvester_partials, harvester_data):
+        existing_ids = set(h.harvester_id for h in farmer.harvesters)
+        for harvester_id, partials in harvester_partials.items():
+            if harvester_id not in existing_ids:
+                farmer.harvesters.append(FarmerInfo.Harvester(harvester_id=harvester_id))
+            harvester = get_harvester(farmer, harvester_id)
+            harvester.alias = harvester_data.get("alias", "")
+
+            partial_dates = set(p.date for p in partials)
+            harvester.partials = [p for p in harvester.partials if p.date not in partial_dates]
+            harvester.partials.extend(partials)
+            harvester.partials = [p for p in harvester.partials if within_24_hour(p.date)]
+
+            if len(harvester.partials) < 2:
+                harvester.plot_size = 0
+            else:
+                # Edge cases or simulation run where two partials has the same timestamp.
+                time_period_secs = max(difference_secs(
+                    harvester.partials[0].date, harvester.partials[-1].date), 1)
+                total_point = sum(p.point for p in harvester.partials)
+                harvester.plot_size = calculate_farmer_netspace(total_point, time_period_secs)
+            average = statistics.mean(
+                [p.size for p in harvester.plot_sizes]) if harvester.plot_sizes else harvester.plot_size
+            harvester.plot_sizes.append(
+                FarmerInfo.Harvester.PlotSize(datetime_utcnow_iso(), harvester.plot_size, average))
+            harvester.plot_sizes = [p for p in harvester.plot_sizes if within_24_hour(p.date)]
+
+            harvester.valid_partial = sum(1 for p in harvester.partials if p.valid)
+            harvester.invalid_partial = len(harvester.partials) - harvester.valid_partial
+            harvester.last_seen = harvester.partials[-1].date
+            min_harvester_online_mins = 10
+            harvester.online = within_minute(harvester.last_seen, min_harvester_online_mins)
+
+        # Remove obsolete harvester.
+        min_obsolete_harvester_days = 7
+        farmer.harvesters = [h for h in farmer.harvesters
+                             if within_day(h.last_seen, min_obsolete_harvester_days)]
+
+        farmer.plot_size = sum(h.plot_size for h in farmer.harvesters)
+
+    def compute_farmer_discounts(self, farmers: List[FarmerInfo], farmer_discounts: Dict,
+                                 promotions: List[promotion_record.FeeDiscount]):
+        max_discount = 0.15  # Both for rank and tenure.
+        rank_discount_range = 1000.0  # The max rank that receives discount.
+        tenure_discount_range = 360.0  # Number of days.
+        date_now = datetime_utcnow()
+        decimal_place = 4
+        promo_discount = sum(
+            [p.get() for p in promotions if isinstance(p, promotion_record.FeeDiscount)])
+
+        for farmer in farmers:
+            farmer.discount.promo = promo_discount
+            if farmer.rank < rank_discount_range:
+                # Calculates rank discount linearly over |rank_discount_range|.
+                farmer.discount.rank = round(
+                    ((rank_discount_range - farmer.rank) / rank_discount_range) * max_discount,
+                    decimal_place)
+            else:
+                farmer.discount.rank = 0
+
+            # Tenure discount is linearly disitrubted over |tenure_discount_range|.
+            elapse_days = (date_now - dateutil_parser.parse(farmer.date)).days
+            tenure_days = min(tenure_discount_range, elapse_days)
+            farmer.discount.tenure = round(
+                (tenure_days / tenure_discount_range) * max_discount, decimal_place)
+
+            farmer_discounts[farmer.launcher_id] = min(
+                farmer.discount.tenure + farmer.discount.rank + farmer.discount.promo, 1.0)
+
+
+def get_harvester(farmer, harvester_id):
+    for harvester in farmer.harvesters:
+        if harvester.harvester_id == harvester_id:
+            return harvester
+
 
 def within_24_hour(past_date_str):
-    # TODO: Verify this is correct.
+    return within_day(past_date_str, 1)
+
+
+def within_minute(past_date_str, minutes):
     difference = datetime_utcnow() - dateutil_parser.parse(past_date_str)
-    return difference.days == 0
+    return difference.total_seconds() / 60 <= minutes
 
 
-def date_difference_seconds(from_date: str, to_date: str):
+def within_day(past_date_str, days):
+    difference = datetime_utcnow() - dateutil_parser.parse(past_date_str)
+    return difference.days < days
+
+
+def difference_secs(from_date: str, to_date: str):
     # TODO: Verify this is correct.
     difference = dateutil_parser.parse(to_date) - dateutil_parser.parse(from_date)
     return difference.total_seconds()

@@ -20,6 +20,7 @@ from chia.types.blockchain_format.coin import Coin
 from chia.types.blockchain_format.sized_bytes import bytes32
 from chia.types.coin_record import CoinRecord
 from chia.wallet.transaction_record import TransactionRecord
+from chia.protocols.pool_protocol import PostPartialRequest
 
 from ..record import (
     FarmerRecord, PendingPartialRecord, CollectedCoinRecord, FarmerPointRecord,
@@ -265,13 +266,15 @@ class PoolStore(MysqlStore):
               partial.payload.proof_of_space.pool_contract_puzzle_hash.hex(),
               partial.payload.proof_of_space.get_hash().hex(),
               int(partial.payload.end_of_sub_slot),
-              str(points_received)
+              str(points_received),
+              partial.payload.harvester_id.hex()
           ))
         async with self.pool() as (connection, cursor):
             await cursor.executemany(
                 "INSERT into partials (timestamp_epoc, launcher_id, sp_hash, "
-                "pool_contract_puzzle_hash, proof_of_space_hash, end_of_sub_slot, points_received) "
-                "VALUES (UNIX_TIMESTAMP(), %s,%s,%s,%s,%s,%s)", data)
+                "pool_contract_puzzle_hash, proof_of_space_hash, end_of_sub_slot, "
+                "points_received, harvester_id) "
+                "VALUES (UNIX_TIMESTAMP(), %s,%s,%s,%s,%s,%s,%s)", data)
             await connection.commit()
 
     async def get_pending_point_partials(self, partial_confirmation_delay: int, last_index: int):
@@ -604,7 +607,6 @@ class PoolStore(MysqlStore):
                     farmer.total_paid_xch = uint64(row["total_paid_xch"]) / (10 ** 12)
                     farmer.num_found_block = int(row["num_found_block"])
                     farmer.alias = row["alias"]
-                    farmer.num_harvester = row["num_harvester"]
                     farmers.append(farmer)
                     row_dict[farmer.launcher_id] = row
                 chunk_index += chunk_size
@@ -620,13 +622,12 @@ class PoolStore(MysqlStore):
                     "day_earning_xch": farmer_dict["day_earning_xch"],
                     "share_percent": farmer_dict["share_percent"],
                     "shares": farmer_dict["shares"],
-                    "partials": farmer_dict["partials"],
                     "payouts": farmer_dict["payouts"],
-                    "plot_sizes": farmer_dict["plot_sizes"],
                     "plot_size": farmer_dict["plot_size"],
                     "found_blocks": farmer_dict["found_blocks"],
                     "discount": farmer_dict["discount"],
                     "rank": farmer_dict["rank"],
+                    "harvesters": farmer_dict["harvesters"]
                 }
                 stats_json = gzip.compress(json.dumps(stats).encode('utf-8'), compresslevel=5)
                 if farmer_discounts:
@@ -645,14 +646,17 @@ class PoolStore(MysqlStore):
         timestamp = last_timestamp - timedelta(minutes = 30)
         async with self.pool() as (connection, cursor):
             await cursor.execute(
-                "SELECT launcher_id, from_unixtime(timestamp_epoc), points_received, is_valid "
-                "from partials WHERE timestamp_epoc>%s ORDER BY id ASC", timestamp.timestamp()
+                "SELECT launcher_id, from_unixtime(timestamp_epoc), points_received, is_valid, harvester_id "
+                "FROM partials WHERE timestamp_epoc>%s ORDER BY id ASC", timestamp.timestamp()
             )
             rows = await cursor.fetchall()
-            result_dict = dict((row[0], []) for row in rows)
+            result_dict = dict((row[0], {}) for row in rows)
             for row in rows:
-                result_dict[row[0]].append(
-                    FarmerInfo.Partial(datetime_format_iso(row[1]), row[2], row[3]))
+                farmer_partials = result_dict[row[0]]
+                if row[4] not in farmer_partials:
+                    farmer_partials[row[4]] = []
+                farmer_partials[row[4]].append(
+                    FarmerInfo.Harvester.Partial(datetime_format_iso(row[1]), row[2], row[3]))
             if rows:
                 last_timestamp = rows[-1][1]
             return result_dict, last_timestamp
@@ -742,3 +746,9 @@ class PoolStore(MysqlStore):
                     error_stack = traceback.format_exc()
                     logging.error(f"Loading %s promotion from db failed: {e} {error_stack}")
             return promos
+
+    async def get_harvester_data(self) -> Dict[str, str]:
+        async with self.pool() as (connection, cursor):
+            await cursor.execute("SELECT harvester_id, alias FROM harvesters")
+            rows = await cursor.fetchall()
+            return dict((harvester_id, {"alias": alias}) for launcher_id, alias in rows)

@@ -101,7 +101,8 @@ async def create_table(loop, clear_table, db_name):
             "end_of_sub_slot tinyint,"  # Bool, the sp_hash encodes the challenge_hash of the sub slot.
             "points_received bigint DEFAULT 0,"  # Total current points received base on submitted
             # partials (sum from x time frame).
-            "is_valid tinyint DEFAULT 0"  # 0 = Not yet verified, -1 = invalid, 1 = verified and valid.
+            "is_valid tinyint DEFAULT 0,"  # 0 = Not yet verified, -1 = invalid, 1 = verified and valid.
+            "harvester_id VARCHAR(100)"
             ")"
         )
         await cursor.execute("ALTER TABLE partials ADD INDEX (launcher_id)")
@@ -246,6 +247,14 @@ async def create_table(loop, clear_table, db_name):
                 "value JSON DEFAULT ('{}'),"
                 "description TEXT,"
                 "enabled tinyint DEFAULT 0"
+                ")"
+            )
+        )
+        await cursor.execute(
+            (
+                "CREATE TABLE IF NOT EXISTS harvesters("
+                "harvester_id VARCHAR(100) NOT NULL PRIMARY KEY,"  # dataclass name.
+                "alias VARCHAR(100)"  # Front-end label for discount.
                 ")"
             )
         )

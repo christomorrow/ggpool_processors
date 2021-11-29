@@ -59,7 +59,6 @@ class SimulationTest(IsolatedAsyncioTestCase):
         for farmer in farmers:
             self.assertTrue(farmer.difficulty)
             self.assertTrue(farmer.shares)
-            self.assertTrue(farmer.plot_sizes)
             pprint.pprint(farmer.to_json())
 
 

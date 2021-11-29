@@ -140,8 +140,10 @@ async def clear_test_data():
                              "block_reward='{}', found_block='{}', statistics=NULL, num_found_block=0, total_paid_xch=0")
         await cursor.execute("DELETE FROM collected_coins")
         await cursor.execute("UPDATE pool_data SET value=0 WHERE name IN ('block_farmed_day', "
-                             "'block_farmed_month', 'farmer_online')")
+                             "'block_farmed_month', 'farmer_online', 'pool_point')")
         await cursor.execute("UPDATE pool_data SET value='{}' WHERE name='StatisticTimestamps'")
+        await cursor.execute("UPDATE pool_data SET value='{}' WHERE name IN ('GlobalInfo', "
+                             "'Leaderboard', 'Netspace', 'PoolInfo', 'TotalFarmedBlock')")
         await connection.commit()
     await store.close()
 
@@ -155,7 +157,7 @@ def auto_generate_test_data():
             post_partial(1)
             time.sleep(10)
         create_win_block()
-        time.sleep(30)
+        time.sleep(15)
 
 
 def _reset_json_data(json_filepath):
