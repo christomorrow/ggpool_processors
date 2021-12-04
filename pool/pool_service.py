@@ -298,6 +298,7 @@ class PoolService(pool.Pool):
                     harvester.partials[0].date, harvester.partials[-1].date), 1)
                 total_point = sum(p.point for p in harvester.partials)
                 harvester.plot_size = calculate_farmer_netspace(total_point, time_period_secs)
+                harvester.last_seen = harvester.partials[-1].date
             average = statistics.mean(
                 [p.size for p in harvester.plot_sizes]) if harvester.plot_sizes else harvester.plot_size
             harvester.plot_sizes.append(
@@ -306,7 +307,6 @@ class PoolService(pool.Pool):
 
             harvester.valid_partial = sum(1 for p in harvester.partials if p.valid)
             harvester.invalid_partial = len(harvester.partials) - harvester.valid_partial
-            harvester.last_seen = harvester.partials[-1].date
             min_harvester_online_mins = 10
             harvester.online = within_minute(harvester.last_seen, min_harvester_online_mins)
 
@@ -358,6 +358,8 @@ def within_24_hour(past_date_str):
 
 
 def within_minute(past_date_str, minutes):
+    if not past_date_str:
+        return False
     difference = datetime_utcnow() - dateutil_parser.parse(past_date_str)
     return difference.total_seconds() / 60 <= minutes
 

@@ -21,6 +21,7 @@ from chia.util.byte_types import hexstr_to_bytes
 from chia.types.blockchain_format.sized_bytes import bytes32
 from chia.util.lru_cache import LRUCache
 from chia.pools.pool_puzzles import get_most_recent_singleton_coin_from_coin_spend
+from .difficulty_adjustment import get_new_difficulty
 
 from . import util, node  # For mocking.
 from .record import FarmerRecord, PendingPartialRecord
@@ -55,6 +56,7 @@ class PartialProcessor(pool.Pool):
         self.invalid_partials = []
         self.valid_partials = []
 
+        self.all_farmer_difficulties = None
         # Another check to make sure we don't re-disitrubte coin that's already distributed.
         self.distributed_coin_hashes: Set[bytes32] = set()
 
@@ -73,18 +75,23 @@ class PartialProcessor(pool.Pool):
         # The time window that we keep the partials and use for calculating farmer shares.
         self.partial_window_time_secs = self.pool_config["partial_window_time_mins"] * 60
         self.pool_fee = self.pool_config["pool_fee"]
+        self.number_of_partials_target: int = self.pool_config["number_of_partials_target"]
+        self.difficulty_time_target: int = self.pool_config["difficulty_time_target"]
+        self.min_difficulty = uint64(self.pool_config["min_difficulty"])  # 10 difficulty is about 1 proof a day per plot
 
         await self.node.wait_for_sync(self.exit_event)
         self.all_farmer_partials = await self.store.get_all_partials(self.partial_window_time_secs)
+        self.all_farmer_difficulties = await self.store.get_all_difficulties()
         self.add_task(self.confirm_partials_loop)
         self.add_task(self.distribute_block_reward_loop)
         self.add_task(self.save_partial_loop)
+        self.add_task(self.update_farmer_difficulty_loop)
 
         await self.test.passed()
-        logging.info('Partial Processor started.')
+        logging.info("Partial Processor started.")
 
     def setup_mock(self):
-        mock.patch.object(node.Node, 'get_recent_signage_point_or_eos',
+        mock.patch.object(node.Node, "get_recent_signage_point_or_eos",
                           new=self.node.get_recent_signage_point_or_eos_mock).start()
 
     async def confirm_partials_loop(self):
@@ -100,7 +107,7 @@ class PartialProcessor(pool.Pool):
                 start_time = self.stat.start_time()
                 pending_partials, self.pending_partial_index = await self.store.get_pending_point_partials(
                     self.partial_confirmation_delay, self.pending_partial_index)
-                self.logger.debug("Pending partials: %s, %s", len(pending_partials), self.pending_partial_index)
+                logging.debug("Pending partials: %s, %s", len(pending_partials), self.pending_partial_index)
                 if pending_partials:
                     for partial in pending_partials:
                         asyncio.create_task(self.check_and_confirm_partial(partial))
@@ -127,8 +134,32 @@ class PartialProcessor(pool.Pool):
                 error_msg = self.print_loop_error(e)
                 await self.test.failed(error_msg)
 
+    async def update_farmer_difficulty_loop(self):
+        """Periodically update farmer difficulty."""
+        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=300, first_run=True)
+        while not await exit_watcher.is_set():
+            pending_new_difficulties = []
+            time_now = time.time()
+            for launcher_id, current_difficulty in self.all_farmer_difficulties.items():
+                # Decide whether to update the difficulty.
+                recent_partials = self.all_farmer_partials.get(launcher_id, [])
+                # Only update the difficulty if we meet certain conditions.
+                new_difficulty: uint64 = get_new_difficulty(
+                    recent_partials,
+                    self.number_of_partials_target,
+                    self.difficulty_time_target,
+                    current_difficulty,
+                    time_now,
+                    self.min_difficulty,
+                )
+                if current_difficulty != new_difficulty:
+                    pending_new_difficulties.append((new_difficulty, launcher_id))
+                    self.all_farmer_difficulties[launcher_id] = new_difficulty
+            if pending_new_difficulties:
+                await self.store.update_difficulties(pending_new_difficulties)
+
     async def check_and_confirm_partial(self, partial: PendingPartialRecord) -> None:
-        """Check the remaining verifiction for this partial and optionally update points."""
+        """Check the remaining verification for this partial and optionally update points."""
         try:
             start_time = self.stat.start_time()
             response = await self.node.get_recent_signage_point_or_eos(
@@ -136,13 +167,13 @@ class PartialProcessor(pool.Pool):
             if response is None or response["reverted"]:
                 async with self.store.lock:
                     self.invalid_partials.append(partial)
-                self.logger.debug(f"Partial SP/EOS reverted: {partial.sp_hash}")
+                logging.debug(f"Partial SP/EOS reverted: {partial.sp_hash}")
                 return
 
             # Now we know that the partial came on time, but also that the signage point / EOS is still in the
             # blockchain. We need to check for double submissions.
             if self.recent_points_added.get(partial.proof_of_space_hash):
-                self.logger.debug(f"Double signage point submitted for proof: {partial}")
+                logging.debug(f"Double signage point submitted for proof: {partial}")
                 return
             self.recent_points_added.put(partial.proof_of_space_hash, uint64(1))
 
@@ -152,12 +183,12 @@ class PartialProcessor(pool.Pool):
             ] = await self.node.get_and_validate_singleton_state(partial.launcher_id)
 
             if singleton_state_tuple is None:
-                self.logger.debug(f"Invalid singleton {partial.launcher_id}")
+                logging.debug(f"Invalid singleton {partial.launcher_id}")
                 return
 
             _, _, is_member = singleton_state_tuple
             if not is_member:
-                self.logger.debug(f"Singleton is not assigned to this pool")
+                logging.debug(f"Singleton is not assigned to this pool")
                 return
 
             farmer_record: Optional[FarmerRecord] = await self.store.get_farmer_record(partial.launcher_id)
@@ -166,7 +197,7 @@ class PartialProcessor(pool.Pool):
                 await self.test.failed(error_msg)
                 raise Exception(error_msg)
             if not farmer_record.is_pool_member:
-                self.logger.debug(f"Farmer is not a pool member.")
+                logging.debug(f"Farmer is not a pool member.")
                 return
 
             # Use store lock to serialize |self.all_farmer_partials| update.
@@ -179,10 +210,10 @@ class PartialProcessor(pool.Pool):
                     self.all_farmer_partials[launcher_id] = [(now_time, partial.points_received)]
 
                 self.valid_partials.append(partial)
-                self.logger.debug(
-                    f"Confirmed {partial.points_received} points for farmer "
-                    f"{farmer_record.launcher_id}."
-                )
+            logging.debug(
+                f"Confirmed {partial.points_received} points for farmer "
+                f"{farmer_record.launcher_id}."
+            )
             await self.test.passed()
             await self.stat.add("check_and_confirm_partial", start_time)
         except Exception as e:
@@ -234,7 +265,7 @@ class PartialProcessor(pool.Pool):
                     coin is not None)
 
                 if not coin:
-                    self.logger.debug(f"No coin to distribute: Skipping payout.")
+                    logging.debug(f"No coin to distribute: Skipping payout.")
                     continue
 
                 if coin.coin_hash in self.distributed_coin_hashes:
@@ -274,7 +305,7 @@ class PartialProcessor(pool.Pool):
                             pool_fee / (10 ** 12))
                         payout_list.append((xch_payout_amount, block_reward.to_json(), launcher_id))
 
-                        self.logger.debug(f"Paying farmer {xch_payout_amount}. Discounted fee: {pool_fee}.")
+                        logging.debug(f"Paying farmer {xch_payout_amount}. Discounted fee: {pool_fee}.")
 
                 logging.info(f"Total pool fee collected (after discount) (includes blockchain fee)"
                              f"{pool_fee_total  / (10 ** 12)}")

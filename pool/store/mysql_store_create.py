@@ -1,5 +1,6 @@
 """Creates pool database and tables.
 
+./venv/bin/python -m pool.store.mysql_store_create create_table --database=chia_staging
 ./venv/bin/python -m pool.store.mysql_store_create create_db --database=chia_staging
 """
 
@@ -7,7 +8,7 @@ import asyncio
 import aiomysql
 from contextlib import asynccontextmanager
 
-from .pool_store import PoolStore
+from .pool_store import PoolStore, MysqlStore
 from . import mysql_store
 import argparse
 from .. import api_protocol
@@ -39,7 +40,6 @@ async def create_table(loop, clear_table, db_name):
 
             # Don't drop config data.
             #await cursor.execute("DROP TABLE IF EXISTS statistics;")
-            #await cursor.execute("DROP TABLE IF EXISTS vm_configs;")
             #await cursor.execute("DROP TABLE IF EXISTS process_configs;")
             #await cursor.execute("DROP TABLE IF EXISTS pool_configs;")
             #await cursor.execute("DROP TABLE IF EXISTS promotions;")
@@ -258,7 +258,21 @@ async def create_table(loop, clear_table, db_name):
                 ")"
             )
         )
-
+        # Holds automated payments from pool operator manual request.
+        await cursor.execute(
+            "CREATE TABLE IF NOT EXISTS auto_payments("
+            "id bigint NOT NULL AUTO_INCREMENT PRIMARY KEY,"
+            "timestamp DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,"  # The time payment was sent.
+            "from_wallet VARCHAR(100),"  # Farmer unique ID.
+            "to_wallet VARCHAR(100),"
+            "xch bigint DEFAULT 0,"  # Amount paid to farmer.
+            "payee_launcher_id VARCHAR(100),"
+            "confirmed_block int,"  # Blockchain height at which payout is confirmed.
+            "is_confirmed tinyint,"  # Whether payment was successful.
+            "coin_hash VARCHAR(100),"
+            "started tinyint"
+            ")"
+        )
         await show_table(store, 'farmers')
         await show_table(store, 'partials')
         await show_table(store, 'test_cases')

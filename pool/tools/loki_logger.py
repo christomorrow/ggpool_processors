@@ -3,6 +3,8 @@ import logging_loki
 from multiprocessing import Queue
 import socket
 from typing import Dict
+# Loki uses debug for logging, which creates a spamming log loop.  This hack disables it.
+logging.getLogger('urllib3').setLevel(logging.INFO)
 
 
 def enable_logging(pool_config: str, hostname: str, job: str, mode: str):
@@ -22,10 +24,10 @@ def enable_logging(pool_config: str, hostname: str, job: str, mode: str):
         version="1",
     )
     logging.basicConfig()
-    logger = logging.getLogger("loki")
-    logger.setLevel(logging.INFO)
-    logger.addHandler(handler)
-    logger.info("Loki logging enabled.")
+    root = logging.getLogger()
+    root.setLevel(logging.INFO)
+    root.addHandler(handler)
+    logging.info("Loki logging enabled.")
 
 
 def stop_logger():
@@ -33,7 +35,7 @@ def stop_logger():
 
     Specifically called at the end of program to avoid threading exception.
     """
-    logger = logging.getLogger("loki")
+    logger = logging.getLogger()
     for handler in logger.handlers:
         if type(handler) is logging_loki.LokiQueueHandler:
             handler.flush()

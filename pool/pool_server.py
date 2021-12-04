@@ -56,7 +56,6 @@ from .util import (
     get_ssl_context, post_metadata_from_request, update_json_file, ExitSignal,
     ExitWatcher)
 from .rate_limiter import too_soon, Limit
-from .difficulty_adjustment import get_new_difficulty
 from .live_test_case import LiveTest, LiveStat, Level
 from chia.pools.pool_puzzles import (
     get_delayed_puz_info_from_launcher_spend,
@@ -68,7 +67,6 @@ class PoolServer(Pool):
 
     def __init__(self, blockchain_config: Dict, constants: ConsensusConstants):
         super(PoolServer, self).__init__(blockchain_config, constants)
-        self.difficulty_function: Callable = get_new_difficulty
         # We target these many partials for this number of seconds. We adjust after receiving this many partials.
 
         # This number should be held constant and be consistent for every pool in the network. DO NOT CHANGE
@@ -99,10 +97,7 @@ class PoolServer(Pool):
 
       self.default_difficulty: uint64 = uint64(self.pool_config["default_difficulty"])
       # TODO(pool): potentially tweak these numbers for security and performance
-      # This is what the user enters into the input field. This exact value will be stored on the blockchain
       self.min_difficulty = uint64(self.pool_config["min_difficulty"])  # 10 difficulty is about 1 proof a day per plot
-      self.number_of_partials_target: int = self.pool_config["number_of_partials_target"]
-      self.difficulty_time_target: int = self.pool_config["difficulty_time_target"]
 
       self.info_default_res = self.pool_config["pool_info"]["default_res"]
       self.info_name = self.pool_config["pool_info"]["name"]
@@ -160,7 +155,7 @@ class PoolServer(Pool):
 
         Web load balancer ping this endpoint for health check.
         """
-        if not self.node.is_synced():
+        if not self.node.is_synced() or self.exit_event.is_set():
             return web.Response(status=500)
         return web.Response(text="Chia GGPool")
 
@@ -231,7 +226,6 @@ class PoolServer(Pool):
             await self.test.failed("authentication_token_error")
             return authentication_token_error
 
-        # TODO: Cache this.
         farmer_record: Optional[FarmerRecord] = await self.store.get_farmer_record(launcher_id)
         if farmer_record is None:
             await self.test.failed(f"Farmer with launcher_id {launcher_id.hex()} unknown.")
@@ -257,8 +251,6 @@ class PoolServer(Pool):
             farmer_record.difficulty,
             farmer_record.points,
         )
-
-        #logging.info(f"get_farmer response {response.to_json_dict()}, " f"launcher_id: {launcher_id.hex()}")
         await self.test.passed()
         return obj_to_response(response)
 
@@ -292,7 +284,7 @@ class PoolServer(Pool):
           return error_response(PoolErrorCode.REQUEST_FAILED, "Too many /post_farmer request.")
 
         # Uncomment for collecting farmer simulation data.
-        update_json_file("sample_post_farmer.json", await request_obj.json(), is_update=False)
+        #update_json_file("sample_post_farmer.json", await request_obj.json(), is_update=False)
 
         authentication_token_error = util.check_authentication_token(
             post_farmer_request.payload.launcher_id,
@@ -306,7 +298,7 @@ class PoolServer(Pool):
         post_farmer_response = await self.add_farmer(
             post_farmer_request, post_metadata_from_request(request_obj))
 
-        self.logger.debug(
+        logging.debug(
             f"post_farmer response {post_farmer_response}, "
             f"launcher_id: {post_farmer_request.payload.launcher_id.hex()}",
         )
@@ -356,7 +348,7 @@ class PoolServer(Pool):
         put_farmer_response = await self.update_farmer(put_farmer_request,
                                                        post_metadata_from_request(request_obj))
 
-        self.logger.debug(
+        logging.debug(
             f"put_farmer response {put_farmer_response}, "
             f"launcher_id: {put_farmer_request.payload.launcher_id.hex()}",
         )
@@ -408,7 +400,6 @@ class PoolServer(Pool):
             await self.test.failed("authentication_token_error")
             return authentication_token_error
 
-        # TODO: Cache this.
         farmer_record: Optional[FarmerRecord] = await self.store.get_farmer_record(partial.payload.launcher_id)
         if farmer_record is None:
             await self.test.failed(f"Farmer with launcher_id {partial.payload.launcher_id.hex()} not known.")
@@ -419,7 +410,7 @@ class PoolServer(Pool):
 
         post_partial_response = await self.process_partial(partial, farmer_record, uint64(int(start_time)))
 
-        self.logger.debug(
+        logging.debug(
             f"post_partial response {post_partial_response}, time: {time.time() - start_time} "
             f"launcher_id: {request['payload']['launcher_id']}"
         )
@@ -440,7 +431,6 @@ class PoolServer(Pool):
         if authentication_token_error is not None:
             return authentication_token_error
 
-        # TODO: Cache this. Depending on what field is used.
         farmer_record: Optional[FarmerRecord] = await self.store.get_farmer_record(launcher_id)
         if farmer_record is None:
             return error_response(
@@ -458,7 +448,7 @@ class PoolServer(Pool):
                 f"Failed to verify signature {signature} for launcher_id {launcher_id.hex()}.",
             )
 
-        self.logger.debug(f"Login successful for launcher_id: {launcher_id.hex()}")
+        logging.debug(f"Login successful for launcher_id: {launcher_id.hex()}")
         response = {}
         if farmer_record is not None:
             response["farmer_record"] = farmer_record
@@ -466,7 +456,6 @@ class PoolServer(Pool):
         return obj_to_response(response)
 
     async def add_farmer(self, request: PostFarmerRequest, metadata: RequestMetadata) -> Dict:
-        # TODO: Cache this.
         farmer_record: Optional[FarmerRecord] = await self.store.get_farmer_record(request.payload.launcher_id)
         if farmer_record is not None:
             error_msg = f"Farmer with launcher_id {request.payload.launcher_id} already known."
@@ -618,7 +607,7 @@ class PoolServer(Pool):
             await asyncio.sleep(self.farmer_update_cooldown_seconds)
             await self.store.update_farmer_record(FarmerRecord.from_json_dict(farmer_dict), metadata)
             self.farmer_update_blocked.remove(launcher_id)
-            self.logger.debug(f"Updated farmer: {response_dict}")
+            logging.debug(f"Updated farmer: {response_dict}")
 
         self.farmer_update_blocked.add(launcher_id)
         asyncio.create_task(update_farmer_later())
@@ -642,13 +631,13 @@ class PoolServer(Pool):
         if not valid_sig:
             error_msg = f"The aggregate signature is invalid {partial.aggregate_signature}."
             await self.test.failed(error_msg)
-            self.logger.debug(error_msg)
+            logging.debug(error_msg)
             return error_dict(PoolErrorCode.INVALID_SIGNATURE, error_msg)
 
         if partial.payload.proof_of_space.pool_contract_puzzle_hash != farmer_record.p2_singleton_puzzle_hash:
             error_msg = f"Invalid pool contract puzzle hash {partial.payload.proof_of_space.pool_contract_puzzle_hash}."
             await self.test.failed(error_msg)
-            self.logger.debug(error_msg)
+            logging.debug(error_msg)
             return error_dict(PoolErrorCode.INVALID_P2_SINGLETON_PUZZLE_HASH, error_msg)
 
         start_time = self.stat.start_time()
@@ -662,7 +651,7 @@ class PoolServer(Pool):
         if response is None or response["reverted"]:
             error_msg = f"Did not find signage point or EOS {partial.payload.sp_hash}, {response}"
             await self.test.failed(error_msg)
-            self.logger.debug(error_msg)
+            logging.debug(error_msg)
             return error_dict(PoolErrorCode.NOT_FOUND, error_msg)
         node_time_received_sp = response["time_received"]
 
@@ -671,7 +660,7 @@ class PoolServer(Pool):
 
         if time_received_partial - node_time_received_sp > self.partial_time_limit:
             await self.test.failed("PoolErrorCode.TOO_LATE")
-            self.logger.debug("PoolErrorCode.TOO_LATE")
+            logging.debug("PoolErrorCode.TOO_LATE")
             return error_dict(
                 PoolErrorCode.TOO_LATE,
                 f"Received partial in {time_received_partial - node_time_received_sp}. "
@@ -692,7 +681,7 @@ class PoolServer(Pool):
         if quality_string is None:
             error_msg = f"Invalid proof of space {partial.payload.sp_hash}."
             await self.test.failed(error_msg)
-            self.logger.debug(error_msg)
+            logging.debug(error_msg)
             return error_dict(PoolErrorCode.INVALID_PROOF, error_msg)
 
         current_difficulty = farmer_record.difficulty
@@ -708,39 +697,13 @@ class PoolServer(Pool):
             error_msg = (f"Proof of space has required iters {required_iters}, "
                          "too high for difficulty " f"{current_difficulty}.")
             await self.test.failed(error_msg)
-            self.logger.debug(error_msg)
+            logging.debug(error_msg)
             return error_dict(PoolErrorCode.PROOF_NOT_GOOD_ENOUGH, error_msg)
 
         await self.pending_point_partials.put((partial, current_difficulty))
 
-        # TODO: Remove need more lock and cache get_farmer_record.
-        async with self.store.lock:
-            # Obtains the new record in case we just updated difficulty.
-            farmer_record: Optional[FarmerRecord] = await self.store.get_farmer_record(
-                partial.payload.launcher_id)
-            if farmer_record is not None:
-                current_difficulty = farmer_record.difficulty
-                # Decide whether to update the difficulty.
-                # TODO: Optimize this.
-                recent_partials = await self.store.get_farmer_partials(
-                    partial.payload.launcher_id, self.number_of_partials_target
-                )
-                # Only update the difficulty if we meet certain conditions.
-                new_difficulty: uint64 = self.difficulty_function(
-                    recent_partials,
-                    int(self.number_of_partials_target),
-                    int(self.difficulty_time_target),
-                    current_difficulty,
-                    time_received_partial,
-                    self.min_difficulty,
-                )
-
-                if current_difficulty != new_difficulty:
-                    await self.store.update_difficulty(partial.payload.launcher_id, new_difficulty)
-                    current_difficulty = new_difficulty
-
         await self.test.passed()
-        return PostPartialResponse(current_difficulty).to_json_dict()
+        return PostPartialResponse(farmer_record.difficulty).to_json_dict()
 
     def collect_test_partial(self, response, partial):
         test_partials = {
@@ -787,6 +750,10 @@ async def start_pool_server():
     while not exit_signal.is_set():
         await asyncio.sleep(2)
         await pool_server.update_task_state()
+
+    # Give time for AWS load balancer to shift load.
+    logging.info("Sleeping for 30 seconds before quitting...")
+    await asyncio.sleep(1)  # TODO: Change this to 30s.
     await pool_server.stop()
     await web_runner.cleanup()
 

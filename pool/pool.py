@@ -53,7 +53,6 @@ class Pool:
         self.pool_config_timestamp = 0
         self.args, _ = parser.parse_known_args()
         self.process_name = re.sub(r'(?<!^)(?=[A-Z])', '_', self.__class__.__name__)
-        self.logger = logging.getLogger("loki")
 
     async def start(self):
         db_name = "chia" if self.args.mode == "prod" else "chia_staging"
@@ -94,15 +93,17 @@ class Pool:
             self.__class__.__name__,
             self.args.mode)
         self.update_log_level()
-        initialize_logging("pool", self.pool_config["blockchain_logging"],
-                           pathlib.Path(self.pool_config["blockchain_logging"]["log_path"]))
+        # TODO: Do we need this?  Known to break root logging to Loki.
+        #initialize_logging("pool", self.pool_config["blockchain_logging"],
+        #                   pathlib.Path(self.pool_config["blockchain_logging"]["log_path"]))
 
     def update_log_level(self):
         """Update log level from config."""
         level = logging.getLevelName(self.pool_config["log_level"].upper())
-        logger = logging.getLogger("loki")
-        logger.setLevel(level)
-        logging.getLogger().setLevel(level)  # Root logger.
+        logging.debug("TWO")
+        #root = logging.getLogger("loki")
+        #root.setLevel(logging.DEBUG)
+        logging.getLogger().setLevel(level)
 
     async def load_pool_configs(self, is_first_load: bool):
         """Loads config from database if there are any recent modification."""

@@ -131,6 +131,12 @@ function db {
     fi
 }
 
+function api_server {
+    pushd ~/ggpool_api_server
+    ./venv/bin/python -m server.api_server
+    popd
+}
+
 function launcher {
     local bin_name="pool.launcher"
     local arg=${command_args[0]}

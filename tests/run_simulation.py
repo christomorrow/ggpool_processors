@@ -63,23 +63,11 @@ async def fetch_async(loop, url, data_list):
 
 def post_farmer(iteration):
     # TODO: Implement this.
-    with open(os.getcwd() + "/tests/data/test_partials.json") as f:
-        partials = json.load(f)
-    data_list = [
-        partials[0]["partial"]
-    ]
-    loop = asyncio.get_event_loop()
-    future = asyncio.ensure_future(fetch_async(loop, URL_POST_PARTIAL, data_list))
-    loop.run_until_complete(future)
-    responses = future.result()
-    logging.info('Response:', responses)
+    pass
 
 
-def post_partial(iteration):
-    with open(os.getcwd() + "/tests/data/test_partials.json") as f:
-        partials = json.load(f)
-
-    sample_path = os.getcwd() + "/tests/data/test_partials.json"
+def post_partial(launch_id, iteration):
+    sample_path = os.getcwd() + "/tests/data/test_partials_%s.json" % launch_id
     selected_challenges = []
     data_list = []
     used_partial_count = 0
@@ -104,8 +92,8 @@ def post_partial(iteration):
     logging.info("Sent %s partials. %s/%s used.", len(data_list), used_partial_count, total_partial)
 
 
-def create_win_block():
-    sample_coin_path = os.getcwd() + "/tests/data/test_coins.json"
+def create_win_block(launch_id):
+    sample_coin_path = os.getcwd() + "/tests/data/test_coins_%s.json" % launch_id
     coin_id = None
     used_coin_count = 0
     with open(sample_coin_path) as fp:
@@ -123,10 +111,6 @@ def create_win_block():
         logging.info('Created 1 coin. %s/%s used.', used_coin_count, len(data))
     else:
         logging.info("No coin available.")
-
-
-def assert_coin_distributed():
-    pass
 
 
 async def clear_test_data():
@@ -147,17 +131,27 @@ async def clear_test_data():
         await connection.commit()
     await store.close()
 
-    _reset_json_data("/tests/data/test_coins.json")
-    _reset_json_data("/tests/data/test_partials.json")
+    _reset_json_data("/tests/data/test_coins_7f96.json")
+    _reset_json_data("/tests/data/test_partials_7f96.json")
+    _reset_json_data("/tests/data/test_coins_2070.json")
+    _reset_json_data("/tests/data/test_partials_2070.json")
 
 
 def auto_generate_test_data():
-    for i in range(5):
-        for j in range(10):
-            post_partial(1)
-            time.sleep(10)
-        create_win_block()
-        time.sleep(15)
+    for j in range(10):
+        post_partial("2070", 1)
+        post_partial("7f96", 1)
+        time.sleep(5)
+    create_win_block("2070")
+    time.sleep(120)  # Wait for new peak.
+    create_win_block("7f96")
+    # 15 seconds + 50 seconds from below = enough time for pool_service to update found_block.
+    time.sleep(15)
+    for j in range(10):
+        post_partial("2070", 1)
+        time.sleep(5)
+    create_win_block("2070")
+    time.sleep(10)
 
 
 def _reset_json_data(json_filepath):

@@ -156,15 +156,19 @@ class Node:
                 scan_phs, include_spent_coins, start_height)
 
     async def get_test_coin(self):
-        with open(os.getcwd() + "/tests/data/test_coins.json", "r+") as fp:
-            data = json.load(fp)
-            for row in data:
-                if row["available"] == "available":
-                    row["available"] = "used"
-                    fp.seek(0)
-                    fp.write(json.dumps(data))
-                    fp.truncate()
-                    return row
+        coin_paths = [
+          os.getcwd() + "/tests/data/test_coins_7f96.json",
+          os.getcwd() + "/tests/data/test_coins_2070.json"]
+        for path in coin_paths:
+            with open(path, "r+") as fp:
+                data = json.load(fp)
+                for row in data:
+                    if row["available"] == "available":
+                        row["available"] = "used"
+                        fp.seek(0)
+                        fp.write(json.dumps(data))
+                        fp.truncate()
+                        return row
         return None
 
     async def get_coin_records_by_puzzle_hashes_mock(self, scan_phs, include_spent_coins, start_height):
@@ -177,20 +181,22 @@ class Node:
         self.test_coin = await self.get_test_coin()
         if not self.test_coin:
             return []
+        coin_record_list = []
         coin_solutions = self.test_coin["spend_bundle"]["coin_solutions"]
         for coin in coin_solutions:
             if coin["coin"]["amount"] == 1.75 * (10**12):  # 1.75 XCH
                 coin_dict = coin["coin"]
-        coin = Coin.from_json_dict(coin_dict)
-        coin_record = CoinRecord(
-            coin=coin,
-            confirmed_block_index=confirmed_block_index,
-            spent_block_index=spent_block_index,
-            spent=False,
-            coinbase=True,
-            timestamp=time.time()
-        )
-        return [coin_record]
+                coin = Coin.from_json_dict(coin_dict)
+                coin_record = CoinRecord(
+                    coin=coin,
+                    confirmed_block_index=confirmed_block_index,
+                    spent_block_index=spent_block_index,
+                    spent=False,
+                    coinbase=True,
+                    timestamp=time.time()
+                )
+                coin_record_list.append(coin_record)
+        return coin_record_list
 
     async def get_and_validate_singleton_state(
         self, launcher_id: bytes32
@@ -228,20 +234,20 @@ class Node:
         # Validate state of the singleton
         is_pool_member = True
         if singleton_tip_state.target_puzzle_hash != self.default_target_puzzle_hash:
-            self.logger.debug(
+            logging.debug(
                 f"Wrong target puzzle hash: {singleton_tip_state.target_puzzle_hash} for launcher_id {launcher_id}"
             )
             is_pool_member = False
         elif singleton_tip_state.relative_lock_height != self.relative_lock_height:
-            self.logger.debug(
+            logging.debug(
                 f"Wrong relative lock height: {singleton_tip_state.relative_lock_height} for launcher_id {launcher_id}"
             )
             is_pool_member = False
         elif singleton_tip_state.version != POOL_PROTOCOL_VERSION:
-            self.logger.debug(f"Wrong version {singleton_tip_state.version} for launcher_id {launcher_id}")
+            logging.debug(f"Wrong version {singleton_tip_state.version} for launcher_id {launcher_id}")
             is_pool_member = False
         elif singleton_tip_state.state == PoolSingletonState.SELF_POOLING.value:
-            self.logger.debug(f"Invalid singleton state {singleton_tip_state.state} for launcher_id {launcher_id}")
+            logging.debug(f"Invalid singleton state {singleton_tip_state.state} for launcher_id {launcher_id}")
             is_pool_member = False
         elif singleton_tip_state.state == PoolSingletonState.LEAVING_POOL.value:
             coin_record: Optional[CoinRecord] = await self.get_coin_record_by_name(
@@ -250,7 +256,7 @@ class Node:
             assert coin_record is not None
             peak_height = await self.get_peak_height()
             if peak_height - coin_record.confirmed_block_index > self.relative_lock_height:
-                self.logger.debug(f"launcher_id {launcher_id} got enough confirmations to leave the pool")
+                logging.debug(f"launcher_id {launcher_id} got enough confirmations to leave the pool")
                 is_pool_member = False
 
         if farmer_rec is not None and (
@@ -260,7 +266,7 @@ class Node:
             # This means the singleton has been changed in the blockchain (either by us or someone else). We
             # still keep track of this singleton if the farmer has changed to a different pool, in case they
             # switch back.
-            self.logger.debug(f"Updating singleton state for {launcher_id}")
+            logging.debug(f"Updating singleton state for {launcher_id}")
             await self.store.update_singleton(
                 launcher_id, buried_singleton_tip, buried_singleton_tip_state, is_pool_member
             )
@@ -364,12 +370,16 @@ class Node:
         return {"status": "SUCCESS"}
 
     def load_test_data(self):
+        partial_paths = [
+          os.getcwd() + "/tests/data/test_partials_7f96.json",
+          os.getcwd() + "/tests/data/test_partials_2070.json"]
         self.test_challenges = {}
-        with open(os.getcwd() + "/tests/data/test_partials.json") as fp:
-            data = json.load(fp)
-            for row in data:
-                sp_hash = hexstr_to_bytes(row["partial"]["payload"]["sp_hash"])
-                self.test_challenges[sp_hash] = row["cc_vdf_challenge"]
+        for path in partial_paths:
+            with open(path) as fp:
+                data = json.load(fp)
+                for row in data:
+                    sp_hash = hexstr_to_bytes(row["partial"]["payload"]["sp_hash"])
+                    self.test_challenges[sp_hash] = row["cc_vdf_challenge"]
 
     async def get_coin_record_by_name(self, launcher_id) -> Optional[CoinRecord]:
         with self.rpc_pool as rpc:

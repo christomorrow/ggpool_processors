@@ -261,6 +261,7 @@ class Launcher:
             cwd + "/venv/bin/python",
             "-m",
             module + "." + process_name,
+            "--mode",
             self.args.mode
         ]
         process = await asyncio.create_subprocess_exec(*args, cwd=cwd)

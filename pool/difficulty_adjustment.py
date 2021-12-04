@@ -21,7 +21,8 @@ def get_new_difficulty(
     Given the last number_of_partials_target (or total partials we have) from a given farmer, return the new
     difficulty, or the same difficulty if we do not want to update.
     """
-
+    recent_partials = sorted(recent_partials, key=lambda tup: tup[0], reverse=True)
+    recent_partials = recent_partials[:number_of_partials_target]
     # If we haven't processed any partials yet, maintain the current (default) difficulty
     if len(recent_partials) == 0:
         return current_difficulty

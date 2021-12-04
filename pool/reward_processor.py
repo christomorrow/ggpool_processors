@@ -195,14 +195,19 @@ class RewardProcessor(pool.Pool):
                                     await self.store.update_collected_coin(
                                         coin_spend.coin, True, farmer.launcher_id,
                                         singleton_coin_record.confirmed_block_index)
-                                    self.logger.debug(f"Collected coin: {coin_spend}")
+
+                                    debug_coin = {
+                                        "amount": coin_spend.coin.amount,
+                                        "puzzle_hash": coin_spend.coin.puzzle_hash,
+                                        "parent_coin_info": coin_spend.coin.parent_coin_info,
+                                        "launcher_id": farmer.launcher_id
+                                    }
+                                    logging.debug(f"Collected coin: {debug_coin}")
                                     coin_collected += 1
 
-                                    # Enable for collecting coin data for each farmer (for simulation only).
+                                    # Uncomment to enable for collecting coin data for each farmer.
                                     #self.collect_test_coin(farmer, spend_bundle)
 
-                                else:
-                                    self.logger.debug(f"Collected coin (not tracked): {coin_spend}")
                             await self.test.passed()
                             logging.info(f"Submitted transaction successfully: {spend_bundle.name().hex()}")
                         else:

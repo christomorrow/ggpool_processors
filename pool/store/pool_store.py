@@ -12,6 +12,8 @@ from datetime import datetime, timedelta
 import gzip
 import traceback
 from blspy import G1Element
+from aiocache import cached, Cache
+import warnings
 
 from chia.pools.pool_wallet_info import PoolState
 from chia.types.coin_spend import CoinSpend
@@ -32,6 +34,7 @@ from . import promotion_record
 from .. import api_protocol
 from .mysql_store import MysqlStore
 from . import pool_data_record
+warnings.filterwarnings("ignore", module=r"aiocache")
 
 
 class PoolStore(MysqlStore):
@@ -39,20 +42,20 @@ class PoolStore(MysqlStore):
     @staticmethod
     def _row_to_farmer_record(row) -> FarmerRecord:
         return FarmerRecord(
+            bytes.fromhex(row[0]),
             bytes.fromhex(row[1]),
-            bytes.fromhex(row[2]),
-            row[3],
-            bytes.fromhex(row[4]),
-            G1Element.from_bytes(bytes.fromhex(row[5])),
-            CoinSpend.from_bytes(row[6]),
-            PoolState.from_bytes(row[7]),
+            row[2],
+            bytes.fromhex(row[3]),
+            G1Element.from_bytes(bytes.fromhex(row[4])),
+            CoinSpend.from_bytes(row[5]),
+            PoolState.from_bytes(row[6]),
+            row[7],
             row[8],
             row[9],
-            row[10],
-            True if row[11] == 1 else False,
+            True if row[10] == 1 else False,
+            row[11],
             row[12],
-            row[13],
-            row[14]
+            row[13]
         )
 
     async def add_farmer_record(self, farmer_record: FarmerRecord):
@@ -111,24 +114,43 @@ class PoolStore(MysqlStore):
             )
             await connection.commit()
 
+    @cached(ttl=60, cache=Cache.MEMORY)
     async def get_farmer_record(self, launcher_id: bytes32) -> Optional[FarmerRecord]:
-        # TODO(pool): use cache
         async with self.pool() as (connection, cursor):
             await cursor.execute(
-                "SELECT * from farmers where launcher_id=%s",
-                (launcher_id.hex(),),
-            )
+                "SELECT launcher_id, p2_singleton_puzzle_hash, delay_time, delay_puzzle_hash, "
+                "authentication_public_key, singleton_tip, singleton_tip_state, points, difficulty,"
+                "payout_instructions, is_pool_member, xch, discount, region "
+                "FROM farmers WHERE launcher_id=%s", launcher_id.hex())
             row = await cursor.fetchone()
             if row is None:
                 return None
             return self._row_to_farmer_record(row)
 
-    async def update_difficulty(self, launcher_id: bytes32, difficulty: uint64):
+    async def get_farmer_records_for_p2_singleton_phs(self, puzzle_hashes: Set[bytes32]) -> List[FarmerRecord]:
+        if len(puzzle_hashes) == 0:
+            return []
+        puzzle_hashes_db = tuple([ph.hex() for ph in list(puzzle_hashes)])
         async with self.pool() as (connection, cursor):
             await cursor.execute(
-                f"UPDATE farmers SET difficulty=%s WHERE launcher_id=%s", (str(difficulty), launcher_id.hex())
+                'SELECT launcher_id, p2_singleton_puzzle_hash, delay_time, delay_puzzle_hash, '
+                'authentication_public_key, singleton_tip, singleton_tip_state, points, difficulty, '
+                'payout_instructions, is_pool_member, xch, discount, region '
+                f'FROM farmers WHERE p2_singleton_puzzle_hash in ({"%s," * (len(puzzle_hashes_db) - 1)}%s)',
+                (puzzle_hashes_db)
             )
-            await connection.commit()
+            rows = await cursor.fetchall()
+            return [self._row_to_farmer_record(row) for row in rows]
+
+    async def update_difficulties(self, difficulties: List[Tuple]):
+        await self.execute_multi(
+            "UPDATE farmers SET difficulty=%s WHERE launcher_id=%s", difficulties)
+
+    async def get_all_difficulties(self):
+        async with self.pool() as (connection, cursor):
+            await cursor.execute("SELECT launcher_id, difficulty FROM farmers")
+            rows = await cursor.fetchall()
+            return dict(rows)
 
     async def update_singleton(
         self,
@@ -162,18 +184,6 @@ class PoolStore(MysqlStore):
             if rows:
               start_index = int(rows[0][1])
             return all_phs, start_index
-
-    async def get_farmer_records_for_p2_singleton_phs(self, puzzle_hashes: Set[bytes32]) -> List[FarmerRecord]:
-        if len(puzzle_hashes) == 0:
-            return []
-        puzzle_hashes_db = tuple([ph.hex() for ph in list(puzzle_hashes)])
-        async with self.pool() as (connection, cursor):
-            await cursor.execute(
-                f'SELECT * from farmers WHERE p2_singleton_puzzle_hash in ({"%s," * (len(puzzle_hashes_db) - 1)}%s)',
-                (puzzle_hashes_db),
-            )
-            rows = await cursor.fetchall()
-            return [self._row_to_farmer_record(row) for row in rows]
 
     async def get_farmer_points_info(self) -> List[FarmerPointRecord]:
         async with self.pool() as (connection, cursor):
@@ -311,7 +321,7 @@ class PoolStore(MysqlStore):
                 (uint64(timestamp_epoc), uint64(points_received)) for timestamp_epoc, points_received in rows]
             return ret
 
-    async def get_all_partials(self, partial_window_time_secs: int):
+    async def get_all_partials(self, partial_window_time_secs: int) -> Dict[str, List[Tuple[uint64, uint64]]]:
         start_window_time = time.time() - partial_window_time_secs
         async with self.pool() as (connection, cursor):
             await cursor.execute(
@@ -322,7 +332,7 @@ class PoolStore(MysqlStore):
             rows = await cursor.fetchall()
             partial_dict = dict((row[0], []) for row in rows)
             for row in rows:
-                partial_dict[row[0]].append((row[1], row[2]))
+                partial_dict[row[0]].append((uint64(row[1]),uint64(row[2])))
             return partial_dict
 
     async def add_coin_to_be_collected(self, coin_record: CoinRecord):
@@ -371,7 +381,7 @@ class PoolStore(MysqlStore):
             return
         async with self.pool() as (connection, cursor):
             await cursor.execute(
-                "SELECT id from pool_fee_payouts WHERE is_confirmed != 1")
+                "SELECT id from pool_fee_payouts WHERE is_confirmed is NULL")
             row = await cursor.fetchone()
             if row:
                 await cursor.execute(
@@ -384,10 +394,13 @@ class PoolStore(MysqlStore):
     async def get_pool_fee_payment(self, pool_fee_payout_threshold: uint64):
         async with self.pool() as (connection, cursor):
             await cursor.execute(
-                "SELECT id, xch from pool_fee_payouts WHERE is_confirmed != 1 AND xch>%s",
+                "SELECT id, xch from pool_fee_payouts WHERE is_confirmed is NULL AND xch>%s",
                 str(pool_fee_payout_threshold))
             row = await cursor.fetchone()
             if row:
+                await cursor.execute(
+                    "UPDATE pool_fee_payouts SET is_confirmed=0 WHERE id=%s", row[0])
+                await connection.commit()
                 return uint64(row[1]), row[0]
             return 0, None
 
