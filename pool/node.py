@@ -512,7 +512,7 @@ class NodeRpcClient(RpcClient):
                 self.connection_ok = False
                 self.blockchain_state = {"peak": None}
                 if isinstance(e, aiohttp.client_exceptions.ClientConnectorError):
-                    logging.warning("Failed to connect to node. Retrying...")
+                    logging.warning(f"{e}\nFailed to connect to node. Retrying...")
                 else:
                     error_stack = traceback.format_exc()
                     logging.error(f"Unexpected error in update_blockchain_state_loop: {error_stack}")

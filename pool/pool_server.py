@@ -49,7 +49,6 @@ from .record import FarmerRecord, TestResultRecord
 from .pool import Pool
 from . import pool
 from .node import Node
-from .store.abstract import AbstractPoolStore
 from .store.mysql_store import MysqlStore
 from .util import (
     error_response, error_dict, RequestMetadata, wrap_http_handler,
@@ -155,7 +154,10 @@ class PoolServer(Pool):
 
         Web load balancer ping this endpoint for health check.
         """
-        if not self.node.is_synced() or self.exit_event.is_set():
+        if self.exit_event.is_set():
+            return web.Response(status=500)
+        elif not self.node.is_synced():
+            logging.warning("%s node is not synched. Not serving.", self.hostname)
             return web.Response(status=500)
         return web.Response(text="Chia GGPool")
 

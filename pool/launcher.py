@@ -159,22 +159,21 @@ class Launcher:
         if "Current Blockchain Status" in result:
             logging.info("Node already started.")
         else:
-            result = await self.chia_command("chia start node", run_init=True, background=True)
+            result = await self.chia_command("chia start node", run_init=False, background=True)
             if "chia_full_node: started" in result or "Already running" in result:
                 # TODO: Report successful/fail node start in loop below.
                 logging.info("Node started.")
         await self.store.update_process_status("node", "started", self.ip_address)
-
         rpc_client = await FullNodeRpcClient.create(
-            "localhost",
+            "127.0.0.1",
             uint16(self.pool_config["node_rpc_port"]),
             DEFAULT_ROOT_PATH, self.blockchain_config)
+
 
         while not exit_event.is_set():
             await asyncio.sleep(30)
             try:
                 blockchain_state = await rpc_client.get_blockchain_state()
-
                 is_synced = blockchain_state["sync"]["synced"]
                 if is_synced:
                     await self.store.update_process_status("node", "synced")
@@ -184,6 +183,8 @@ class Launcher:
                     if tip_height > 0:
                         synced_percent = "%.1f%%" % ((progress_height / float(tip_height)) * 100)
                         await self.store.update_process_status("node", synced_percent)
+                    else:
+                        await self.store.update_process_status("node", "unkown")
             except aiohttp.client_exceptions.ClientConnectorError:
                 await self.store.update_process_status("node", "retrying")
                 logging.error("Launcher failed to connect to node.  Retrying...")
@@ -197,7 +198,9 @@ class Launcher:
 
     async def wallet_loop(self, exit_event: asyncio.Event):
         """Run and monitor wallet process."""
+        print("DEBUG-1")
         result = await self.chia_command("echo '1' | chia wallet show")
+        print("DEBUG0")
         if "Sync status:" in result:
             logging.info("Wallet already started.")
         else:
@@ -205,18 +208,19 @@ class Launcher:
             await self.chia_command("chia start wallet-only", run_init=True, background=True)
             # TODO: Check and log when wallet starts up.
         await self.store.update_process_status("wallet", "started", self.ip_address)
-
+        print("DEBUG1")
         rpc_client = await WalletRpcClient.create(
-            "localhost", uint16(self.pool_config["wallet_rpc_port"]),
+            "127.0.0.1", uint16(self.pool_config["wallet_rpc_port"]),
             DEFAULT_ROOT_PATH, self.blockchain_config)
-
+        print("DEBUG2")
         logged_in = False
         while not exit_event.is_set():
             await asyncio.sleep(30)
             try:
                 if not logged_in:
+                    print("DEBUG3")
                     response = await rpc_client.log_in_and_skip(self.pool_config["wallet_fingerprint"])
-
+                    print("DEBUG4")
                     if response["success"]:
                         logged_in = True
                     else:
@@ -225,10 +229,14 @@ class Launcher:
                                       "Make sure your config fingerprint is correct.")
                     logging.info(f"Logging in: {response}")
                 if logged_in:
+                    print("DEBUG5")
                     sync_status = "synced" if await rpc_client.get_synced() else "not synced"
                     await self.store.update_process_status("wallet", sync_status)
-            except aiohttp.client_exceptions.ClientConnectorError:
-                logging.error("Launcher failed to connect to wallet.  Retrying...")
+                else:
+                    await self.store.update_process_status("wallet", "Not logged")
+                print("DEBUG6")
+            except aiohttp.client_exceptions.ClientConnectorError as e:
+                logging.error(f"{e}\nLauncher failed to connect to wallet. Retrying...")
                 await self.store.update_process_status("wallet", "retrying")
             except Exception as e:
                 error_stack = traceback.format_exc()
@@ -335,7 +343,7 @@ class Launcher:
         return Path(root_path).resolve()
 
     def is_prod(self):
-        return self.args.mode == "prod" or os.environ.get("CHIA_ROOT", "").endswith("mainnet")
+        return self.args.mode == "prod" or not os.environ.get("CHIA_ROOT", "").endswith("testnet")
 
     async def has_src_update(self, project: str, expected_version: str, stored_version: str):
         current_version = await git_tool.get_current_version(project)

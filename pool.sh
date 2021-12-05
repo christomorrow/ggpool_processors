@@ -50,9 +50,10 @@ command=$1
 command_args=("${all_args[@]:1}")
 
 if [[ -z "${CHIA_ROOT}" ]]; then
-  echo "Expect environment variable CHIA_ROOT to be set to either '~/.chia/mainnet' or '~/.chia/testnet7'." && exit 1
+  echo "Using Chia mainnet"
+else
+  echo "Using ${CHIA_ROOT}"
 fi
-echo "Using ${CHIA_ROOT}"
 
 echo -e "Executing command: ${command} ${command_args[@]}"
 
