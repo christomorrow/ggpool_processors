@@ -4,7 +4,7 @@
 #  To run:
 #  ./setup.sh init mainnet
 #  ./setup.sh blockchain mainnet 1.2.10
-#  ./setup.sh ggpool mainnet
+#  ./setup.sh ggpool mainnet 0.3
 
 LOCAL_SRC_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null 2>&1 && pwd )"
 

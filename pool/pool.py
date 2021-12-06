@@ -100,9 +100,6 @@ class Pool:
     def update_log_level(self):
         """Update log level from config."""
         level = logging.getLevelName(self.pool_config["log_level"].upper())
-        logging.debug("TWO")
-        #root = logging.getLogger("loki")
-        #root.setLevel(logging.DEBUG)
         logging.getLogger().setLevel(level)
 
     async def load_pool_configs(self, is_first_load: bool):

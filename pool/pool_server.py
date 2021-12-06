@@ -754,8 +754,9 @@ async def start_pool_server():
         await pool_server.update_task_state()
 
     # Give time for AWS load balancer to shift load.
-    logging.info("Sleeping for 30 seconds before quitting...")
-    await asyncio.sleep(1)  # TODO: Change this to 30s.
+    if pool_server.args.mode == "prod":
+        logging.info("Sleeping for 30 seconds before quitting...")
+        await asyncio.sleep(30)
     await pool_server.stop()
     await web_runner.cleanup()
 
