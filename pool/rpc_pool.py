@@ -71,7 +71,7 @@ class RpcPool:
                     await asyncio.wait([c.start() for c in new_clients])
                     self.clients.extend(new_clients)
                     logging.info("Found %s servers." % len(self.clients))
-                num_connection = len(c for c in self.clients if c.is_synced())
+                num_connection = len([c for c in self.clients if c.is_synced()])
                 logging.info("%s/%s server connected.", num_connection, len(self.clients))
             except Exception as e:
                 logging.error(f"Unexpected error: {e} %s" % traceback.format_exc())

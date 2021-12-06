@@ -333,8 +333,7 @@ class ExitWatcher:
         return self.exit_event.is_set()
 
 
-
-async def run_command(command, env=None, cwd=None, background=False):
+async def run_command(command, env=None, cwd=None, background=False, wait=True):
     """Run command in subprocess."""
     # Create subprocess
     process = await asyncio.create_subprocess_shell(
@@ -343,17 +342,19 @@ async def run_command(command, env=None, cwd=None, background=False):
     )
     logging.debug("Executing command: %s, pid=%s" % (command, process.pid))
     # Wait for the subprocess to finish
-    stdout, stderr = await process.communicate()
-    if process.returncode == 0:
-        logging.debug(
-            "Done: %s, pid=%s, result: %s"
-            % (command, process.pid, stdout.decode().strip()))
-    else:
-        logging.debug(
-            "Failed: %s, pid=%s, result: %s"
-            % (command, process.pid, stderr.decode().strip()))
-    result = stdout.decode().strip()
-    return result
+    if wait:
+      stdout, stderr = await process.communicate()
+      if process.returncode == 0:
+          logging.debug(
+              "Done: %s, pid=%s, result: %s"
+              % (command, process.pid, stdout.decode().strip()))
+      else:
+          logging.debug(
+              "Failed: %s, pid=%s, result: %s"
+              % (command, process.pid, stderr.decode().strip()))
+      result = stdout.decode().strip()
+      return result
+    return None
 
 
 async def is_process_running(proc):

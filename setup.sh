@@ -31,7 +31,9 @@ function init {
     echo "Adding pool.sh to path."
     chmod +x pool.sh
     echo "PATH=\$PATH:$LOCAL_SRC_DIR/" >> ~/.profile
-    echo "export CHIA_ROOT=~/.chia/$blockchain_net" >> ~/.profile
+    if [ "$blockchain_net" == "testnet7" ]; then
+        echo "export CHIA_ROOT=~/.chia/$blockchain_net" >> ~/.profile
+    fi
     source ~/.profile
 }
 

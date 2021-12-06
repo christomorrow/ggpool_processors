@@ -159,16 +159,12 @@ class Launcher:
         if "Current Blockchain Status" in result:
             logging.info("Node already started.")
         else:
-            result = await self.chia_command("chia start node", run_init=False, background=True)
-            if "chia_full_node: started" in result or "Already running" in result:
-                # TODO: Report successful/fail node start in loop below.
-                logging.info("Node started.")
+            await self.chia_command("chia start node", run_init=True, background=True, wait=False)
         await self.store.update_process_status("node", "started", self.ip_address)
         rpc_client = await FullNodeRpcClient.create(
             "127.0.0.1",
             uint16(self.pool_config["node_rpc_port"]),
             DEFAULT_ROOT_PATH, self.blockchain_config)
-
 
         while not exit_event.is_set():
             await asyncio.sleep(30)
@@ -198,9 +194,7 @@ class Launcher:
 
     async def wallet_loop(self, exit_event: asyncio.Event):
         """Run and monitor wallet process."""
-        print("DEBUG-1")
         result = await self.chia_command("echo '1' | chia wallet show")
-        print("DEBUG0")
         if "Sync status:" in result:
             logging.info("Wallet already started.")
         else:
@@ -208,19 +202,15 @@ class Launcher:
             await self.chia_command("chia start wallet-only", run_init=True, background=True)
             # TODO: Check and log when wallet starts up.
         await self.store.update_process_status("wallet", "started", self.ip_address)
-        print("DEBUG1")
         rpc_client = await WalletRpcClient.create(
             "127.0.0.1", uint16(self.pool_config["wallet_rpc_port"]),
             DEFAULT_ROOT_PATH, self.blockchain_config)
-        print("DEBUG2")
         logged_in = False
         while not exit_event.is_set():
             await asyncio.sleep(30)
             try:
                 if not logged_in:
-                    print("DEBUG3")
                     response = await rpc_client.log_in_and_skip(self.pool_config["wallet_fingerprint"])
-                    print("DEBUG4")
                     if response["success"]:
                         logged_in = True
                     else:
@@ -229,12 +219,10 @@ class Launcher:
                                       "Make sure your config fingerprint is correct.")
                     logging.info(f"Logging in: {response}")
                 if logged_in:
-                    print("DEBUG5")
                     sync_status = "synced" if await rpc_client.get_synced() else "not synced"
                     await self.store.update_process_status("wallet", sync_status)
                 else:
                     await self.store.update_process_status("wallet", "Not logged")
-                print("DEBUG6")
             except aiohttp.client_exceptions.ClientConnectorError as e:
                 logging.error(f"{e}\nLauncher failed to connect to wallet. Retrying...")
                 await self.store.update_process_status("wallet", "retrying")
@@ -320,15 +308,15 @@ class Launcher:
                 logging.error(f"Unexpected error in monitor_system_resource_loop: {error_stack}")
                 await asyncio.sleep(update_interval_secs)
 
-    async def chia_command(self, command: str, run_init=False, background=False):
+    async def chia_command(self, command: str, run_init=False, background=False, wait=True):
         """Executes a chia CLI command."""
         blockchain_path = os.path.expanduser(self.pool_config["blockchain_path"])
         activate = ". venv/bin/activate && "
         if run_init:
             await run_command(activate + "chia init --fix-ssl-permissions", cwd=blockchain_path)
             if not self.is_prod():
-                await run_command(activate + "chia configure -t true", cwd=blockchain_path)
-        return await run_command(activate + command, cwd=blockchain_path, background=background)
+                await run_command(activate + "chia configure -t true", cwd=blockchain_path, wait=wait)
+        return await run_command(activate + command, cwd=blockchain_path, background=background, wait=wait)
 
     def is_task_running(self, role: str):
         if role in self.task_loop_dict:
