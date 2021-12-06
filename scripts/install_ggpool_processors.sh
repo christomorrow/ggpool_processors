@@ -19,7 +19,7 @@ if [ ! -f ~/.ssh/ggpool_processors ]; then
     echo "ssh key ~/.ssh/ggpool_processors not found." && exit 1
 fi
 if [ -z "$release" ]; then
-    release="master"
+    release="main"
 fi
 # Install in home directory.
 pushd ~/
