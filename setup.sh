@@ -3,10 +3,11 @@
 #
 #  To run:
 #  ./setup.sh init mainnet
-#  ./setup.sh blockchain mainnet 1.2.10
+#  ./setup.sh blockchain mainnet 1.2.11
 #  ./setup.sh ggpool mainnet 0.3
 
 LOCAL_SRC_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null 2>&1 && pwd )"
+NODE_DB_HOST=172.26.15.219  # pool_node_us1_vm2
 
 # Exit when any command fails.
 set -e
@@ -27,6 +28,7 @@ function init {
     echo "Updating app."
     sudo apt-get update
     sudo apt-get upgrade
+    sudo apt install python3.8-venv
     #apt-get install build-essential libssl-dev libffi-dev python-dev
     echo "Adding pool.sh to path."
     chmod +x pool.sh
@@ -45,7 +47,7 @@ function blockchain {
     fi
     chmod +x ./scripts/install_chia-blockchain.sh
     ./scripts/install_chia-blockchain.sh "$release"
-    pool.sh node start
+    sudo scp -r -i ~/.ssh/id_rsa ubuntu@"$NODE_DB_HOST":~/.chia/mainnet/config/ssl ~/.chia/mainnet/config/
 }
 
 function ggpool {

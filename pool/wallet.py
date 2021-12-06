@@ -130,22 +130,24 @@ class WalletRpcClient(RpcClient):
         """
         stored_status = None
         while True:
+            await asyncio.sleep(30)
             try:
                 if not self.logged_in:
                     await self.log_in_and_skip()
                 if self.logged_in:
                     self.synced = await self.client.get_synced()
                     self.connection_ok = True
-                await asyncio.sleep(30)
             except asyncio.CancelledError:
                 self.connection_ok = False
                 logging.info("Cancelled get_peak_loop, closing")
                 return
+            except aiohttp.client_exceptions.ClientConnectorError as e:
+                self.connection_ok = False
+                # No logging needed.  Above will output connection failure.
             except Exception as e:
                 self.connection_ok = False
-                erro_msg = f"Unexpected error in get_peak_loop: {e}"
-                logging.error(erro_msg)
-                await asyncio.sleep(30)
+                logging.error(f"Unexpected error in wallet get_peak_loop: {e} %s" % type(e))
+
 
     async def log_in_and_skip(self):
         response = await self.client.log_in_and_skip(fingerprint=self.wallet_fingerprint)

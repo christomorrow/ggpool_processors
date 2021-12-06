@@ -458,7 +458,7 @@ class Node:
 
     async def get_netspace(self):
         with self.rpc_pool as rpc:
-            return uint64(rpc.blockchain_state["space"])
+            return int(rpc.blockchain_state["space"])
 
     async def wait_for_sync(self, exit_event: asyncio.Event):
         log_watch = StopWatch(secs=60, first_run=True)

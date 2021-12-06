@@ -2,6 +2,7 @@
 
 ./venv/bin/python -m pool.store.mysql_store_create create_table --database=chia_staging
 ./venv/bin/python -m pool.store.mysql_store_create create_db --database=chia_staging
+./venv/bin/python -m pool.store.mysql_store_create create_table --database=chia_staging --clear_table
 """
 
 import asyncio
@@ -37,6 +38,7 @@ async def create_table(loop, clear_table, db_name):
             await cursor.execute("DROP TABLE IF EXISTS pool_fee_payouts;")
             await cursor.execute("DROP TABLE IF EXISTS test_cases;")
             await cursor.execute("DROP TABLE IF EXISTS pool_data;")
+            await cursor.execute("DROP TABLE IF EXISTS harvesters;")
 
             # Don't drop config data.
             #await cursor.execute("DROP TABLE IF EXISTS statistics;")

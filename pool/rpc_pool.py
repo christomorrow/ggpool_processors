@@ -4,7 +4,7 @@ from typing import Optional, Set, List, Tuple, Type
 import logging
 import traceback
 
-from .util import create_task, ExitWatcher
+from .util import create_task, ExitWatcher, StopWatch
 
 
 class RpcClient(ABC):
@@ -45,10 +45,12 @@ class RpcPool:
     async def add_client_loop(self):
         """Periodically check if new client is available and remove dead client."""
         exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=60)
+        log_watch = StopWatch(mins=2)
         while not await exit_watcher.is_set():
             try:
-                num_connection = len([c for c in self.clients if c.is_synced()])
-                logging.info("%s/%s server connected.", num_connection, len(self.clients))
+                if log_watch.expired():
+                    num_connection = len([c for c in self.clients if c.is_synced()])
+                    logging.info("%s/%s server connected.", num_connection, len(self.clients))
                 available_ips = await self.store.get_rpc_client_ips(self.process_name, self.region)
                 if not available_ips:
                     continue
