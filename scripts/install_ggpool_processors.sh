@@ -46,8 +46,6 @@ echo "Installing requirements."
 pushd "$PROJECT_DIR"
 python3 -m venv ./venv
 source ./venv/bin/activate
-pip install wheel
-python3 setup.py bdist_wheel
 pip install ../chia-blockchain/
 pip install -r requirements.txt
 popd

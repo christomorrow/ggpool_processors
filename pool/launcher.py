@@ -269,7 +269,7 @@ class Launcher:
         ]
         process = await asyncio.create_subprocess_exec(*args, cwd=cwd)
         logging.debug("Executing command: %s, pid=%s" % (" ".join(args), process.pid))
-        await self.store.update_process_status(process_name, "started")
+        await self.store.update_process_status(process_name, "started", self.ip_address)
 
         while not exit_event.is_set():
             await asyncio.sleep(5)
