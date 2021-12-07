@@ -13,6 +13,7 @@ net_version=$2
 
 if [ -z "$release" ]; then
     echo "Requires a chia-blockchain release version."
+    exit 1
 fi
 
 if [ -d "$BLOCKCHAIN_PATH" ]; then

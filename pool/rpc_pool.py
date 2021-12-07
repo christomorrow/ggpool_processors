@@ -9,7 +9,8 @@ from .util import create_task, ExitWatcher, StopWatch
 
 class RpcClient(ABC):
 
-    def __init__(self):
+    def __init__(self, ip_address):
+        self.ip_address = ip_address
         self.connection_ok = False
 
     @abstractmethod
@@ -50,7 +51,9 @@ class RpcPool:
             try:
                 if log_watch.expired():
                     num_connection = len([c for c in self.clients if c.is_synced()])
-                    logging.info("%s/%s server connected.", num_connection, len(self.clients))
+                    ips = [c.ip_address for c in self.clients]
+                    logging.info(f"%s/%s server connected: {ips}", num_connection, len(self.clients))
+
                 available_ips = await self.store.get_rpc_client_ips(self.process_name, self.region)
                 if not available_ips:
                     continue

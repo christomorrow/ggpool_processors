@@ -18,7 +18,7 @@ release=$1
 if [ ! -f ~/.ssh/ggpool_processors ]; then
     echo "ssh key ~/.ssh/ggpool_processors not found." && exit 1
 fi
-if [ -z "$release" ]; then
+if [ -z "$release" ] || [ "$release" = "latest" ]; then
     release="main"
 fi
 # Install in home directory.

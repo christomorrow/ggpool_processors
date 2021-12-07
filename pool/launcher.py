@@ -105,12 +105,15 @@ class Launcher:
                 logging.info("Found new configs.")
 
                 # Handle any src updates first.
-                has_src_update = False
+                need_src_update = False
                 for name, (setting, type, status) in configs.role_states.items():
-                    if type == "src" and setting and await self.has_src_update(name, setting, status):
-                        git_tool.mark_project_for_update(name, setting)
-                        has_src_update = True
-                if has_src_update:
+                    if type == "src":
+                        current_version = await self.get_and_update_src_version(name, status)
+                        # If not version is set in db, do nothing.
+                        if setting and current_version != setting:
+                            git_tool.mark_project_for_update(name, setting)
+                            need_src_update = True
+                if need_src_update:
                     logging.debug("Found new src updates. Exitting loop.")
                     self.exit_event.set()
                     return
@@ -120,6 +123,10 @@ class Launcher:
                         if setting == "stop":
                             await self.stop_task(name)
                         elif setting == "start":
+                            await self.start_task(name)
+                        elif setting == "restart":
+                            await self.store.update_process_setting(name, "start")
+                            await self.stop_task(name)
                             await self.start_task(name)
                         task_states[name] = setting
 
@@ -333,14 +340,11 @@ class Launcher:
     def is_prod(self):
         return self.args.mode == "prod" or not os.environ.get("CHIA_ROOT", "").endswith("testnet")
 
-    async def has_src_update(self, project: str, expected_version: str, stored_version: str):
+    async def get_and_update_src_version(self, project: str, stored_version: str):
         current_version = await git_tool.get_current_version(project)
         if current_version != stored_version:
             await self.store.update_process_status(project, current_version)
-        # If not version is set in db, do nothing.
-        if not expected_version:
-            return False
-        return current_version != expected_version
+        return current_version
 
 
 def _handle_task_result(task: asyncio.Task) -> None:

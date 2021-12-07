@@ -18,7 +18,7 @@ release=$1
 if [ ! -f ~/.ssh/ggpool_frontend ]; then
     echo "ssh key ~/.ssh/ggpool_frontend not found." && exit 1
 fi
-if [ -z "$release" ]; then
+if [ -z "$release" ] || [ "$release" = "latest" ]; then
     release="master"
 fi
 # Install in home directory.

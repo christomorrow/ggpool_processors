@@ -504,6 +504,13 @@ class PoolStore(MysqlStore):
                     (status, self.hostname, process_name))
             await connection.commit()
 
+    async def update_process_setting(self, name: str, setting: str):
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                "UPDATE process_configs SET setting=%s, timestamp=timestamp "
+                "WHERE vm_name=%s AND name=%s", (setting, self.hostname, name))
+            await connection.commit()
+
     async def get_rpc_client_ips(self, process_name:str, region: str) -> List[str]:
         """Returns a list of rpc clients available for this machine."""
         async with self.pool() as (connection, cursor):

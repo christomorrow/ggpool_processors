@@ -475,10 +475,9 @@ class NodeRpcClient(RpcClient):
     process_name = 'node'
 
     def __init__(self, blockchain_config: Dict, rpc_port: int, ip_address: str):
-        super(NodeRpcClient, self).__init__()
+        super(NodeRpcClient, self).__init__(ip_address)
         self.blockchain_config = blockchain_config
         self.client: Optional[FullNodeRpcClient] = None
-        self.ip_address = ip_address
         self.rpc_port = rpc_port
         self.self_ip_address = socket.gethostbyname(socket.gethostname())
         # Keeps track of the latest state of our node

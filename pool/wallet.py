@@ -98,10 +98,9 @@ class WalletRpcClient(RpcClient):
     process_name = 'wallet'
 
     def __init__(self, blockchain_config: Dict, rpc_port: int, ip_address: str, wallet_fingerprint):
-        super(WalletRpcClient, self).__init__()
+        super(WalletRpcClient, self).__init__(ip_address)
         self.blockchain_config = blockchain_config
         self.client: Optional[FullNodeRpcClient] = None
-        self.ip_address = ip_address
         # This is the wallet fingerprint and ID for the wallet spending the funds from `self.default_target_puzzle_hash`
         self.wallet_fingerprint = wallet_fingerprint
         self.rpc_port = rpc_port
