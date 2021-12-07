@@ -591,12 +591,12 @@ class PoolStore(MysqlStore):
     async def delete_stale_data(self) -> List[str]:
         async with self.pool() as (connection, cursor):
             await cursor.execute(
-                "DELETE FROM partials WHERE from_unixtime(timestamp_epoc) < now() - interval 3 DAY")
+                "DELETE FROM partials WHERE from_unixtime(timestamp_epoc) < now() - interval 14 DAY")
             await connection.commit()
             if cursor.rowcount:
                 logging.info("Cleared %s obsolete partial rows.", cursor.rowcount)
             await cursor.execute(
-                "DELETE FROM statistics WHERE from_unixtime(timestamp_epoc) < now() - interval 14 DAY")
+                "DELETE FROM statistics WHERE from_unixtime(timestamp_epoc) < now() - interval 7 DAY")
             await connection.commit()
             if cursor.rowcount:
                 logging.info("Cleared %s obsolete statistics rows.", cursor.rowcount)

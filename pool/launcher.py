@@ -87,7 +87,7 @@ class Launcher:
         for role, task in self.task_loop_dict.items():
             task["exit_event"].set()
         if self.task_loop_dict:
-            await asyncio.wait([t["task"] for t in self.task_loop_dict.values()])
+            await asyncio.gather(*[t["task"] for t in self.task_loop_dict.values()])
         await self.store.close()
 
     async def launcher_loop(self):
@@ -95,7 +95,7 @@ class Launcher:
         logging.info("Starting launcher.")
         last_timestamp = 0
         task_states = {}
-        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=10)
+        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=20)
         while not await exit_watcher.is_set(exit_check_secs=3):
             try:
                 configs, last_timestamp = await self.store.get_process_configs(last_timestamp)
@@ -111,6 +111,8 @@ class Launcher:
                         current_version = await self.get_and_update_src_version(name, status)
                         # If not version is set in db, do nothing.
                         if setting and current_version != setting:
+                            if setting == "latest":
+                                await self.store.update_process_setting(name, "")
                             git_tool.mark_project_for_update(name, setting)
                             need_src_update = True
                 if need_src_update:
@@ -279,6 +281,9 @@ class Launcher:
                 return
 
         # Gracefully stop process.
+        if process.returncode is None:
+            process.terminate()
+        # Just incase we're running under another process.
         os.system("pkill -15 -P " + str(process.pid))
         await process.wait()
         await self.store.update_process_status(process_name, "stopped")

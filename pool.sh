@@ -198,6 +198,10 @@ function node {
     deactivate
 }
 
+function api {
+    ./venv/bin/python -m server.api_server "${arg2}"
+}
+
 # Delete local node db and copy a source node db.
 function clone_node {
     # TODO: Also initialize node/wallet.
@@ -210,9 +214,7 @@ function clone_node {
 function kill {
     # For launcher use kill pool.launcher
     local bin_name="${command_args[0]}"
-    # Do twice.
-    pgrep -af $bin_name | tail -1 | awk {'print $1'} | sudo xargs kill -SIGKILL
-    pgrep -af $bin_name | tail -1 | awk {'print $1'} | sudo xargs kill -SIGKILL
+    pgrep -af "${bin_name}" | tail -1 | awk {'print $1'} | sudo xargs kill -SIGKILL
 }
 
 function stop {
@@ -248,8 +250,11 @@ function _check_and_update {
               ./"scripts/install_$project".sh "$new_version"
          fi
          local updated_version=$(git --git-dir="$project_dir/.git" describe --tags)
-         [ "$updated_version" == "$new_version" ] || (echo "Failed to install: $updated_version != $new_version" && exit 1)
-         echo "Updated $project to $updated_version."
+         if [ "$updated_version" == "$new_version" ] || [ "$new_version" == "latest" ]; then
+             echo "Updated $project to $updated_version."
+         else
+             echo "Failed to install: $updated_version != $new_version" && exit 1
+         fi
          rm "$update_fname"
     done
     # Exit and relaunch this script.
