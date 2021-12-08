@@ -111,6 +111,9 @@ function partial {
 function service {
     run_program "pool.pool_service" "${command_args[0]}" "${command_args[1]}"
 }
+function api {
+    run_program "pool.api_server" "${command_args[0]}" "${command_args[1]}"
+}
 
 function test {
     if [ -z "${command_args[1]}" ]; then
@@ -130,12 +133,6 @@ function db {
     else
         ./venv/bin/python -m pool.store.mysql_store_create "$table_cmd" "$table_opt"
     fi
-}
-
-function api_server {
-    pushd ~/ggpool_api_server
-    ./venv/bin/python -m server.api_server
-    popd
 }
 
 function launcher {
@@ -196,10 +193,6 @@ function node {
         chia wallet show -f ${wallet_id}
     fi
     deactivate
-}
-
-function api {
-    ./venv/bin/python -m server.api_server "${arg2}"
 }
 
 # Delete local node db and copy a source node db.

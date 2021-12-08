@@ -4,7 +4,7 @@
 #  To run:
 #  ./setup.sh init mainnet
 #  ./setup.sh blockchain mainnet 1.2.11
-#  ./setup.sh ggpool mainnet 0.3
+#  ./setup.sh ggpool mainnet
 
 LOCAL_SRC_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null 2>&1 && pwd )"
 NODE_DB_HOST=172.26.15.219  # pool_node_us1_vm2
@@ -53,9 +53,7 @@ function blockchain {
 function ggpool {
     eval `ssh-agent -s`
     chmod 600 ~/.ssh/ggpool_processors
-    chmod 600 ~/.ssh/ggpool_api_server
     ssh-add ~/.ssh/ggpool_processors
-    ssh-add ~/.ssh/ggpool_api_server
 
     local release=${command_args[1]}
     chmod +x ./scripts/install_ggpool_processors.sh

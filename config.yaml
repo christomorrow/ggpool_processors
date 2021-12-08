@@ -7,7 +7,6 @@ pool_info:
   description: The official Chia pool.
 welcome_message: "Welcome to ggpool!"
 pool_fee: 0.01
-home_page: /var/www/us1.ggpool.org/html/static/
 server:
   server_host: 127.0.0.1
   server_port: 8081
@@ -43,3 +42,9 @@ pool_url:
   us1: https://us1.ggpool.org
   asia1: https://asia1.ggpool.org
   euro1: https://euro1.ggpool.org
+
+home_page: /var/www/ggpool.org/html/static/
+api_server:
+  server_host: 127.0.0.1
+  server_port: 8080
+  server_use_ssl: false  # We will use SSL ca from Lightsail loadbalancer instead.

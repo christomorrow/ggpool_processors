@@ -422,6 +422,9 @@ class PoolServer(Pool):
     @Limit(max_calls=500)
     async def get_login(self, request_obj) -> web.Response:
         """This allows the user to log in to a web interface."""
+        if not request_obj.rel_url.query.get("launcher_id"):
+            logging.warning("/get_login missing launcher_id")
+            return
         launcher_id: bytes32 = hexstr_to_bytes(request_obj.rel_url.query["launcher_id"])
         if too_soon('get_login/launcher_id', launcher_id, 1, 1):
           return error_response(PoolErrorCode.REQUEST_FAILED, f"Too many /get_login request.")
