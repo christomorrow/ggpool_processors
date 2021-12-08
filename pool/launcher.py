@@ -39,7 +39,6 @@ parser.add_argument('--mode', type=str, default="test", choices=["test", "sim", 
 
 PROCESS_PATHS = {
     "default": [".", "pool"],
-    "api_server":  ["~/ggpool_api_server/", "server"],
 }
 
 

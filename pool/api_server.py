@@ -23,6 +23,7 @@ from .store.api_store import ApiStore
 from .api_util import (
     wrap_http_handler, get_ssl_context, ResponseErrorCode, error_response, ExitSignal,
     obj_to_compressed_response)
+from .tools import loki_logger
 
 parser = argparse.ArgumentParser(description='Run API server.')
 parser.add_argument('--mode', type=str, default="test", choices=["test", "sim", "prod"],
@@ -40,9 +41,14 @@ class ApiServer:
         self.args, _ = parser.parse_known_args()
 
     async def start(self):
-      db_name = "chia" if self.args.mode == "prod" else "chia_staging"
-      await self.store.connect(db_name=db_name, enable_ssl=False)  # TODO: Enable SSL (doesn't work on Windows).
-      logging.info("API Server started at: %s", self.host + ":" + str(self.port))
+        db_name = "chia" if self.args.mode == "prod" else "chia_staging"
+        await self.store.connect(db_name=db_name, enable_ssl=False)  # TODO: Enable SSL (doesn't work on Windows).
+        loki_logger.enable_logging(
+            self.config,
+            self.store.hostname,
+            self.__class__.__name__,
+            self.args.mode)
+        logging.info("API Server started at: %s", self.host + ":" + str(self.port))
 
     async def stop(self):
         await self.store.close()
@@ -121,7 +127,8 @@ async def start():
 
     exit_signal = ExitSignal()
     while not exit_signal.is_set():
-        await asyncio.sleep(2)
+        await asyncio.sleep(45)
+        await api_server.store.update_process_status("api_server", "running")
     await api_server.stop()
     await app_runner.cleanup()
 

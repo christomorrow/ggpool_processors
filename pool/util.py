@@ -30,9 +30,6 @@ from chia.util.ints import uint8, uint64, uint32, uint16
 from chia.types.blockchain_format.sized_bytes import bytes32
 
 
-_TEST_DATA = {}
-
-
 def error_response(code: PoolErrorCode, message: str):
     error: ErrorResponse = ErrorResponse(uint16(code.value), message)
     return obj_to_response(error)

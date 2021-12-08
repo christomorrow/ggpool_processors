@@ -46,3 +46,12 @@ class ApiStore(MysqlStore):
                 farmer.alias = row["alias"]
                 return farmer
             return None
+
+    async def update_process_status(self, process_name: str, status: str):
+        async with self.pool() as (connection, cursor):
+            # Don't allow |timestamp| to auto-update so we don't trigger new config event.
+            await cursor.execute(
+                "UPDATE process_configs SET status=%s, timestamp=timestamp, last_update=now() WHERE "
+                "vm_name=%s AND name=%s",
+                (status, self.hostname, process_name))
+            await connection.commit()
