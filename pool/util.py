@@ -61,7 +61,7 @@ def wrap_http_handler(f) -> Callable:
             res_object = await f(request)
             if res_object is None:
                 res_object = {}
-        except web.HTTPFound as e:
+        except web.HTTPRedirection as e:
             raise e
         except Exception as e:
             tb = traceback.format_exc()
