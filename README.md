@@ -22,13 +22,6 @@ pip install -r requirements.txt
 .\venv\Scripts\python -m pool.api_server
 ```
 
-# Run pyflakes
-```
-pip install --upgrade pyflakes
-find . -name "*.py" -exec python3 -m pyflakes {} \; | grep undefined
-```
-
-
 ### Windows PowerShell
 To enable script execution permission; as admin execute:
 ```
@@ -41,4 +34,10 @@ python -m venv ./venv
 .\venv\Scripts\activate.ps1
 python -m pip install --upgrade pip
 pip install -r requirements.txt
+```
+
+### Run pyflakes
+```
+pip install --upgrade pyflakes
+find . -name "*.py" -exec python3 -m pyflakes {} \; | grep undefined
 ```
