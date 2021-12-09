@@ -52,7 +52,7 @@ function blockchain {
 
 function ggpool {
     eval `ssh-agent -s`
-    chmod 600 ~/.ssh/ggpool_processors
+    chmod 700 -R ~/.ssh
     ssh-add ~/.ssh/ggpool_processors
 
     local release=${command_args[1]}

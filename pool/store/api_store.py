@@ -4,12 +4,13 @@ import gzip
 from aiocache import cached, Cache
 
 from ..api_protocol import FarmerInfo
-from .mysql_store import MysqlStore
+from .pool_store import PoolStore
 from .. import api_protocol
-from ..api_util import datetime_format_iso
+from ..util import datetime_format_iso
+from ..record import FarmerLoginRecord
 
 
-class ApiStore(MysqlStore):
+class ApiStore(PoolStore):
 
     @cached(ttl=120, cache=Cache.MEMORY)
     async def get_pool_data(self, name: str) -> Any:
@@ -47,11 +48,12 @@ class ApiStore(MysqlStore):
                 return farmer
             return None
 
-    async def update_process_status(self, process_name: str, status: str):
-        async with self.pool() as (connection, cursor):
-            # Don't allow |timestamp| to auto-update so we don't trigger new config event.
+    @cached(ttl=60, cache=Cache.MEMORY)
+    async def get_farmer_login_record(self, launcher_id: str) -> FarmerLoginRecord:
+        async with self.pool(aiomysql.DictCursor) as (connection, cursor):
             await cursor.execute(
-                "UPDATE process_configs SET status=%s, timestamp=timestamp, last_update=now() WHERE "
-                "vm_name=%s AND name=%s",
-                (status, self.hostname, process_name))
-            await connection.commit()
+                "SELECT authentication_public_key FROM farmers WHERE launcher_id=%s", launcher_id)
+            row = await cursor.fetchone()
+            if row:
+                return FarmerLoginRecord(row[0])
+            return None

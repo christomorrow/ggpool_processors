@@ -5,6 +5,7 @@ http://127.0.0.1:8080/api/farmer_info?launcher_id=20708ff7c8b109080e0de56621361f
 http://127.0.0.1:8080/api/pool_info
 http://127.0.0.1:8080/api/leaderboard
 http://127.0.0.1:8080/api/global_info
+http://127.0.0.1:8080/api/login
 """
 
 import asyncio
@@ -14,15 +15,23 @@ from typing import Dict
 from urllib.parse import urljoin
 import yaml
 import argparse
-
 import aiohttp
 from aiohttp import web
+
+from chia.protocols.pool_protocol import AuthenticationPayload
+from chia.util.byte_types import hexstr_to_bytes
+from chia.util.ints import uint8, uint64, uint32
+from chia.types.blockchain_format.sized_bytes import bytes32
+from blspy import AugSchemeMPL, G2Element
+from chia.util.bech32m import decode_puzzle_hash
+from chia.util.hash import std_hash
 
 from .api_protocol import GlobalInfo, PoolInfo, Leaderboard, FarmerInfo
 from .store.api_store import ApiStore
 from .api_util import (
-    wrap_http_handler, get_ssl_context, ResponseErrorCode, error_response, ExitSignal,
+    wrap_http_handler, get_ssl_context, ResponseErrorCode, error_response,
     obj_to_compressed_response)
+from .util import ExitSignal, StopWatch, check_authentication_token
 from .tools import loki_logger
 
 parser = argparse.ArgumentParser(description='Run API server.')
@@ -43,11 +52,21 @@ class ApiServer:
     async def start(self):
         db_name = "chia" if self.args.mode == "prod" else "chia_staging"
         await self.store.connect(db_name=db_name, enable_ssl=False)  # TODO: Enable SSL (doesn't work on Windows).
+        config, _ = await self.store.get_pool_configs()
+        self.config.update(config)
         loki_logger.enable_logging(
             self.config,
             self.store.hostname,
             self.__class__.__name__,
             self.args.mode)
+        # The time in minutes for an authentication token to be valid. See "Farmer authentication"
+        # in SPECIFICATION.md
+        self.authentication_token_timeout: uint8 = self.config["authentication_token_timeout"]
+        # Using wallet 3844841818 for staging.
+        # This is where the block rewards will get paid out to. The pool needs to support this
+        # address forever, since the farmers will encode it into their singleton on the blockchain.
+        self.default_target_puzzle_hash: bytes32 = bytes32(
+            decode_puzzle_hash(self.config["default_target_address"]))
         logging.info("API Server started at: %s", self.host + ":" + str(self.port))
 
     async def stop(self):
@@ -95,6 +114,38 @@ class ApiServer:
             return error_response(ResponseErrorCode.FARMER_NOT_KNOWN, "Unknown farmer.")
         return obj_to_compressed_response(farmer)
 
+    async def get_login(self, request) -> web.Response:
+        """This allows the user to log in to a web interface."""
+        launcher_id: bytes32 = hexstr_to_bytes(request.rel_url.query["launcher_id"])
+        authentication_token: uint64 = uint64(request.rel_url.query["authentication_token"])
+        authentication_token_error = check_authentication_token(
+            launcher_id, authentication_token, self.authentication_token_timeout
+        )
+        if authentication_token_error is not None:
+            return authentication_token_error
+
+        farmer_record: Dict = await self.store.get_farmer_login_record(launcher_id)
+        if farmer_record is None:
+            return error_response(
+                ResponseErrorCode.FARMER_NOT_KNOWN, f"Farmer with launcher_id {launcher_id.hex()} unknown."
+            )
+
+        signature: G2Element = G2Element.from_bytes(hexstr_to_bytes(request.rel_url.query["signature"]))
+        message: bytes32 = std_hash(
+            AuthenticationPayload("get_login", launcher_id, self.default_target_puzzle_hash, authentication_token)
+        )
+        if not AugSchemeMPL.verify(farmer_record.authentication_public_key, message, signature):
+            return error_response(
+                ResponseErrorCode.REQUEST_FAILED,
+                f"Failed to verify signature {signature} for launcher_id {launcher_id.hex()}.")
+        logging.debug(f"Login successful for launcher_id: {launcher_id.hex()}")
+
+        # TODO: Change this to whatever we need for frontend authentication flow.
+        response = {}
+        if farmer_record is not None:
+            response["farmer_record"] = farmer_record
+        return obj_to_compressed_response(response)
+
 
 async def start():
     logging.basicConfig(level=logging.DEBUG)
@@ -108,6 +159,7 @@ async def start():
             web.get("/api/pool_info", wrap_http_handler(api_server.get_pool_info)),
             web.get("/api/leaderboard", wrap_http_handler(api_server.get_leaderboard)),
             web.get("/api/farmer_info", wrap_http_handler(api_server.get_farmer_info)),
+            web.get("/login", wrap_http_handler(api_server.get_login)),
         ]
     )
     # Production will use nginx for serving static files.
@@ -126,9 +178,11 @@ async def start():
     await site.start()
 
     exit_signal = ExitSignal()
+    update_progress_watch = StopWatch(secs=45)
     while not exit_signal.is_set():
-        await asyncio.sleep(45)
-        await api_server.store.update_process_status("api_server", "running")
+        await asyncio.sleep(2)
+        if update_progress_watch.expired():
+            await api_server.store.update_process_status("api_server", "running")
     await api_server.stop()
     await app_runner.cleanup()
 

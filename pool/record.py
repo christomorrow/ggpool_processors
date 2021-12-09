@@ -32,6 +32,12 @@ class FarmerRecord(Streamable):
 
 @dataclass(frozen=True)
 @streamable
+class FarmerLoginRecord(Streamable):
+    authentication_public_key: G1Element  # This is the latest public key of the farmer (signs all partials)
+
+
+@dataclass(frozen=True)
+@streamable
 class PendingPartialRecord(Streamable):
     id: uint64
     launcher_id: bytes32  # This uniquely identifies the singleton on the blockchain (ID for this farmer)

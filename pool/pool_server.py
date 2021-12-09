@@ -8,9 +8,10 @@ import traceback
 from typing import Dict, Callable, Optional, Tuple
 from unittest import mock
 import string
-
+import urllib
 import aiohttp
 import yaml
+
 from blspy import AugSchemeMPL, G2Element
 from aiohttp import web
 from chia.protocols.pool_protocol import (
@@ -170,7 +171,7 @@ class PoolServer(Pool):
         {
             "description": "The Chia official protocol pool.",
             "fee": 0.01,
-            "logo_url": "https://www.chia.net/img/chia_logo.svg",
+            "logo_url": "https://ggpool.org/img/chia_logo.svg",
             "minimum_difficulty": 10,
             "name": "GGPool",
             "protocol_version": 1,
@@ -421,44 +422,9 @@ class PoolServer(Pool):
 
     @Limit(max_calls=500)
     async def get_login(self, request_obj) -> web.Response:
-        """This allows the user to log in to a web interface."""
-        if not request_obj.rel_url.query.get("launcher_id"):
-            logging.warning("/get_login missing launcher_id")
-            return
-        launcher_id: bytes32 = hexstr_to_bytes(request_obj.rel_url.query["launcher_id"])
-        if too_soon('get_login/launcher_id', launcher_id, 1, 1):
-          return error_response(PoolErrorCode.REQUEST_FAILED, f"Too many /get_login request.")
-
-        authentication_token: uint64 = uint64(request_obj.rel_url.query["authentication_token"])
-        authentication_token_error = util.check_authentication_token(
-            launcher_id, authentication_token, self.authentication_token_timeout
-        )
-        if authentication_token_error is not None:
-            return authentication_token_error
-
-        farmer_record: Optional[FarmerRecord] = await self.store.get_farmer_record(launcher_id)
-        if farmer_record is None:
-            return error_response(
-                PoolErrorCode.FARMER_NOT_KNOWN, f"Farmer with launcher_id {launcher_id.hex()} unknown."
-            )
-
-        # Validate provided signature
-        signature: G2Element = G2Element.from_bytes(hexstr_to_bytes(request_obj.rel_url.query["signature"]))
-        message: bytes32 = std_hash(
-            AuthenticationPayload("get_login", launcher_id, self.default_target_puzzle_hash, authentication_token)
-        )
-        if not AugSchemeMPL.verify(farmer_record.authentication_public_key, message, signature):
-            return error_response(
-                PoolErrorCode.INVALID_SIGNATURE,
-                f"Failed to verify signature {signature} for launcher_id {launcher_id.hex()}.",
-            )
-
-        logging.debug(f"Login successful for launcher_id: {launcher_id.hex()}")
-        response = {}
-        if farmer_record is not None:
-            response["farmer_record"] = farmer_record
-        await self.test.passed()
-        return obj_to_response(response)
+        """Redirect farmer to frontend server to private farmer page."""
+        raise web.HTTPFound(
+            "https://ggpool.org/login?" + urllib.parse.urlencode(request_obj.rel_url.query))
 
     async def add_farmer(self, request: PostFarmerRequest, metadata: RequestMetadata) -> Dict:
         farmer_record: Optional[FarmerRecord] = await self.store.get_farmer_record(request.payload.launcher_id)

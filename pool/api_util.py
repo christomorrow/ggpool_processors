@@ -12,9 +12,6 @@ import datetime
 import gzip
 from dataclasses import dataclass
 from dataclasses_json import dataclass_json
-import signal
-
-from .tools import loki_logger
 
 
 class ResponseErrorCode(Enum):
@@ -51,22 +48,6 @@ def obj_to_compressed_response(o: Any) -> web.Response:
                         headers={"Content-Encoding": "gzip"})
 
 
-class ExitSignal:
-
-    _exit_set = False
-
-    def __init__(self):
-        signal.signal(signal.SIGINT, self._exit_gracefully)
-        signal.signal(signal.SIGTERM, self._exit_gracefully)
-
-    def is_set(self):
-        return self._exit_set
-
-    def _exit_gracefully(self, *args):
-        self._exit_set = True
-        loki_logger.stop_logger()
-
-
 def wrap_http_handler(f) -> Callable:
     async def inner(request) -> aiohttp.web.Response:
         try:
@@ -101,15 +82,3 @@ def allow_cors(response: web.Response) -> web.Response:
 def error_response(code: ResponseErrorCode, message: str):
     error: ErrorResponse = ErrorResponse(code.value, message)
     return obj_to_response(error)
-
-
-def datetime_format(value):
-    """Timezone aware datetime format."""
-    if isinstance(value, datetime.datetime):
-        return value.replace(tzinfo=datetime.timezone.utc)
-    return datetime.datetime.strptime(
-        value, "%Y-%m-%d %H:%M:%S").replace(tzinfo=datetime.timezone.utc)
-
-
-def datetime_format_iso(value):
-    return datetime_format(value).isoformat()

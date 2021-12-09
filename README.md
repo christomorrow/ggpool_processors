@@ -1,20 +1,25 @@
 
-# Install block-chain
-
-```
-cd chia-blockchain
-sh install.sh
-. ./activate
-```
-
 # Install pool processors
+Checkout the main branch of chia-blockchain, and install it. Checkout this repo in another directory next to (not inside) chia-blockchain.  
 ```
-cd ggpool_processors  
-python3 -m venv ./venv  
-source ./venv/bin/activate  
-pip install --upgrade pip  
-pip install ../chia-blockchain/  
-pip install -r requirements.txt  
+git clone https://github.com/Chia-Network/chia-blockchain.git --branch 1.2.11
+cd ggpool_processors
+python3 -m venv ./venv
+source ./venv/bin/activate
+pip install --upgrade pip
+pip install ../chia-blockchain/
+pip install -r requirements.txt
+```
+
+## Run
+### Linux
+```
+./venv/bin/python -m pool.api_server
+```
+
+### Windows
+```
+.\venv\Scripts\python -m pool.api_server
 ```
 
 # Run pyflakes
@@ -23,17 +28,6 @@ pip install --upgrade pyflakes
 find . -name "*.py" -exec python3 -m pyflakes {} \; | grep undefined
 ```
 
-# API Server
-
-## Install
-### Linux
-```
-cd ggpool_processors  
-python3 -m venv ./venv
-source ./venv/bin/activate  
-pip install --upgrade pip  
-pip install -r requirements.txt  
-```
 
 ### Windows PowerShell
 To enable script execution permission; as admin execute:
@@ -47,15 +41,4 @@ python -m venv ./venv
 .\venv\Scripts\activate.ps1
 python -m pip install --upgrade pip
 pip install -r requirements.txt
-```
-
-## Run
-### Linux
-```
-./venv/bin/python -m pool.api_server
-```
-
-### Windows
-```
-.\venv\Scripts\python -m pool.api_server
 ```
