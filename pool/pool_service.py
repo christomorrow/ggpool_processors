@@ -367,6 +367,8 @@ def within_minute(past_date_str, minutes):
 
 
 def within_day(past_date_str, days):
+    if not past_date_str:
+        return False
     difference = datetime_utcnow() - dateutil_parser.parse(past_date_str)
     return difference.days < days
 

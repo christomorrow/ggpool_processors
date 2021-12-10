@@ -34,7 +34,9 @@ from . import promotion_record
 from .. import api_protocol
 from .mysql_store import MysqlStore
 from . import pool_data_record
+
 warnings.filterwarnings("ignore", module=r"aiocache")
+logging.getLogger("aiocache.base").setLevel(logging.WARNING)
 
 
 class PoolStore(MysqlStore):

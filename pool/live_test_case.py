@@ -170,7 +170,7 @@ class LiveStat:
         self.time_dict = {}
         self.series_dict = {}
         self.lock = asyncio.Lock()
-        self.update_interval_secs = 10
+        self.update_interval_secs = 15
         self.series_units = {}
         self.series_types = {}
         self.commit_stat_loop_task = None
