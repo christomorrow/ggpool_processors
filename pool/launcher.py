@@ -342,7 +342,7 @@ class Launcher:
         return Path(root_path).resolve()
 
     def is_prod(self):
-        return self.args.mode == "prod" or not os.environ.get("CHIA_ROOT", "").endswith("testnet")
+        return self.args.mode == "prod" or not os.environ.get("CHIA_ROOT", "").endswith("testnet7")
 
     async def get_and_update_src_version(self, project: str, stored_version: str):
         current_version = await git_tool.get_current_version(project)
