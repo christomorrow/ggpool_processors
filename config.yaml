@@ -43,7 +43,7 @@ pool_url:
   asia1: https://asia1.ggpool.org
   euro1: https://euro1.ggpool.org
 
-home_page: /var/www/ggpool.org/html/static/
+home_page: /var/www/ggpool.org/dist
 api_server:
   server_host: 127.0.0.1
   server_port: 8080

@@ -159,7 +159,7 @@ async def start():
             web.get("/api/pool_info", wrap_http_handler(api_server.get_pool_info)),
             web.get("/api/leaderboard", wrap_http_handler(api_server.get_leaderboard)),
             web.get("/api/farmer_info", wrap_http_handler(api_server.get_farmer_info)),
-            web.get("/login", wrap_http_handler(api_server.get_login)),
+            web.get("/api/login", wrap_http_handler(api_server.get_login)),
         ]
     )
     # Production will use nginx for serving static files.
