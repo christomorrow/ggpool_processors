@@ -2,7 +2,7 @@
 #  Script to setup machine to run pool processors.
 #
 #  To run:
-#  ./setup.sh init mainnet
+#  ./setup.sh prereq mainnet
 #  ./setup.sh blockchain mainnet 1.2.11
 #  ./setup.sh ggpool mainnet
 
@@ -24,11 +24,19 @@ if [ "$blockchain_net" != "mainnet" ] && [ "$blockchain_net" != "testnet7" ]; th
     echo "Must enter 'mainnet' or 'testnet7'."  && exit 1
 fi
 
-function init {
+function prereq {
     echo "Updating app."
+    # Reset packages.
+    sudo rm -rf /var/lib/apt/lists/*
+    sudo rm -rf /etc/apt/sources.list.d/*
     sudo apt-get update
     sudo apt-get upgrade
     sudo apt install python3.8-venv
+
+    # We don't build on VM.
+    #curl -sL https://deb.nodesource.com/setup_14.x | sudo bash -
+    #sudo apt -y install nodejs
+
     #apt-get install build-essential libssl-dev libffi-dev python-dev
     echo "Adding pool.sh to path."
     chmod +x pool.sh
@@ -54,6 +62,7 @@ function ggpool {
     eval `ssh-agent -s`
     chmod 700 -R ~/.ssh
     ssh-add ~/.ssh/ggpool_processors
+    ssh-add ~/.ssh/ggpool_frontend
 
     local release=${command_args[1]}
     chmod +x ./scripts/install_ggpool_processors.sh

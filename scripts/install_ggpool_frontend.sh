@@ -7,7 +7,7 @@
 #  ssh-add ~/.ssh/rsa_key.pub
 #  Add PUB key to https://github.com/christomorrow/ggpool_processors/settings/keys
 
-PROJECT_DIR="/var/www/ggpool.org/html/static/ggpool_frontend"
+PROJECT_DIR="/var/www/ggpool.org/html/static"
 GITHUB_PROJECT="git@github.com:christomorrow/ggpool_frontend.git"
 
 # Exit when any command fails.
@@ -37,14 +37,14 @@ if [ -d "$PROJECT_DIR" ]; then
 fi
 mkdir -p "$PROJECT_DIR"
 
-mv -v "$work_dir"/* "$PROJECT_DIR"/
+echo "Building."
+pushd "$work_dir"
+echo n | npm install -g --silent @angular/cli
+npm run build
+# Delete old artifacts if they exist
+rm -rf /var/www/ggpool.org/html/static
+cp -r dist /var/www/ggpool.org/html/static
 rm -rf "$work_dir"
 popd
 
-echo "Installing requirements."
-pushd "$PROJECT_DIR"
-python3 -m venv ./venv
-source ./venv/bin/activate
-pip install -r requirements.txt
-popd
-echo "Succesfully installed ggpool_api_server."
+echo "Succesfully installed ggpool_frontend."
