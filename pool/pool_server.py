@@ -424,7 +424,7 @@ class PoolServer(Pool):
     async def get_login(self, request_obj) -> web.Response:
         """Redirect farmer to frontend server to private farmer page."""
         raise web.HTTPFound(
-            "https://ggpool.org/login?" + urllib.parse.urlencode(request_obj.rel_url.query))
+            "https://ggpool.org/api/login?" + urllib.parse.urlencode(request_obj.rel_url.query))
 
     async def add_farmer(self, request: PostFarmerRequest, metadata: RequestMetadata) -> Dict:
         farmer_record: Optional[FarmerRecord] = await self.store.get_farmer_record(request.payload.launcher_id)
