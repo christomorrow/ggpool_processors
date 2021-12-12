@@ -12,7 +12,6 @@ import asyncio
 import logging
 import os
 from typing import Dict
-from urllib.parse import urljoin
 import yaml
 import argparse
 import aiohttp
@@ -76,7 +75,7 @@ class ApiServer:
     async def index(self, _) -> web.Response:
         """Returns the index page.
         """
-        index_html = urljoin(self.config["home_page"], "index.html")
+        index_html = self.config["home_page"] + "/index.html"
         return web.FileResponse(index_html)
 
     async def get_global_info(self, _) -> web.Response:
