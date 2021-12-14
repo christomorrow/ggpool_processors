@@ -39,7 +39,7 @@ def error_dict(code: PoolErrorCode, message: str):
     error: ErrorResponse = ErrorResponse(uint16(code.value), message)
     return error.to_json_dict()
 
-def allow_cors(response: web.Response) -> web.Response:
+def add_cors_header(response: web.Response) -> web.Response:
     response.headers["Access-Control-Allow-Origin"] = "*"
     return response
 
@@ -55,7 +55,7 @@ def post_metadata_from_request(request_obj):
     )
 
 
-def wrap_http_handler(f) -> Callable:
+def wrap_http_handler(f, allow_cors=False) -> Callable:
     async def inner(request) -> aiohttp.web.Response:
         try:
             res_object = await f(request)
@@ -68,12 +68,13 @@ def wrap_http_handler(f) -> Callable:
             logging.error(f"Error while handling message: {tb}")
             # TODO: Don't send internal error message.
             if len(e.args) > 0:
-                res_error = error_response(PoolErrorCode.SERVER_EXCEPTION, f"{e.args[0]}")
+                res_object = error_response(PoolErrorCode.SERVER_EXCEPTION, f"{e.args[0]}")
             else:
-                res_error = error_response(PoolErrorCode.SERVER_EXCEPTION, f"{e}")
-            return allow_cors(res_error)
-        return allow_cors(res_object)
-
+                res_object = error_response(PoolErrorCode.SERVER_EXCEPTION, f"{e}")
+        if allow_cors:
+            return add_cors_header(res_object)
+        else:
+            return res_object
     return inner
 
 

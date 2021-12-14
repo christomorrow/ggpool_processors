@@ -182,8 +182,6 @@ class FarmerInfo:
     # Number of block this farmer found thus far.  Each block = 2 coins.
     num_found_block: int = 0
 
-    # TODO: Remove num_harvester.
-
     # The following are calculated in pool_service.py.  These attributes are from
     # chia.farmers.statistics database json value.
 

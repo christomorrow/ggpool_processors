@@ -1,6 +1,6 @@
 
 # Install pool processors
-Checkout the main branch of chia-blockchain, and install it. Checkout this repo in another directory next to (not inside) chia-blockchain.  
+Checkout the main branch of chia-blockchain, and install it. Checkout this repo in another directory next to (not inside) ggpool_processors.  
 ```
 git clone https://github.com/Chia-Network/chia-blockchain.git --branch 1.2.11
 cd ggpool_processors
@@ -29,10 +29,11 @@ Set-ExecutionPolicy RemoteSigned
 ```
 Install requirements
 ```
-cd ggpool_api_server  
+cd ggpool_processors  
 python -m venv ./venv
 .\venv\Scripts\activate.ps1
 python -m pip install --upgrade pip
+pip install ../chia-blockchain/
 pip install -r requirements.txt
 ```
 

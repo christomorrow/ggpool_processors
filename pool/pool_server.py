@@ -695,13 +695,13 @@ async def start_pool_server():
     app = web.Application()
     app.add_routes(
         [
-            web.get("/", wrap_http_handler(pool_server.index)),
-            web.get("/pool_info", wrap_http_handler(pool_server.get_pool_info)),
-            web.get("/farmer", wrap_http_handler(pool_server.get_farmer)),
-            web.post("/farmer", wrap_http_handler(pool_server.post_farmer)),
-            web.put("/farmer", wrap_http_handler(pool_server.put_farmer)),
-            web.post("/partial", wrap_http_handler(pool_server.post_partial)),
-            web.get("/login", wrap_http_handler(pool_server.get_login)),
+            web.get("/", wrap_http_handler(pool_server.index, True)),
+            web.get("/pool_info", wrap_http_handler(pool_server.get_pool_info, True)),
+            web.get("/farmer", wrap_http_handler(pool_server.get_farmer, True)),
+            web.post("/farmer", wrap_http_handler(pool_server.post_farmer, True)),
+            web.put("/farmer", wrap_http_handler(pool_server.put_farmer, True)),
+            web.post("/partial", wrap_http_handler(pool_server.post_partial, True)),
+            web.get("/login", wrap_http_handler(pool_server.get_login, True)),
         ]
     )
     web_runner = aiohttp.web.AppRunner(app, access_log=None)

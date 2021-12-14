@@ -67,7 +67,8 @@ class ApiServer:
         # address forever, since the farmers will encode it into their singleton on the blockchain.
         self.default_target_puzzle_hash: bytes32 = bytes32(
             decode_puzzle_hash(self.config["default_target_address"]))
-        logging.info("API Server started at: %s", self.host + ":" + str(self.port))
+        logging.info("API Server started at: %s with mode=%s",
+                     self.host + ":" + str(self.port), self.args.mode)
 
     async def stop(self):
         await self.store.close()
@@ -152,20 +153,17 @@ async def start():
     api_server = ApiServer()
     await api_server.start()
 
+    allow_cors = api_server.args.mode != "prod"
     app = web.Application()
     app.add_routes(
         [
-            web.get("/api/global_info", wrap_http_handler(api_server.get_global_info)),
-            web.get("/api/pool_info", wrap_http_handler(api_server.get_pool_info)),
-            web.get("/api/leaderboard", wrap_http_handler(api_server.get_leaderboard)),
-            web.get("/api/farmer_info", wrap_http_handler(api_server.get_farmer_info)),
-            web.get("/api/login", wrap_http_handler(api_server.get_login)),
+            web.get("/api/global_info", wrap_http_handler(api_server.get_global_info, allow_cors)),
+            web.get("/api/pool_info", wrap_http_handler(api_server.get_pool_info, allow_cors)),
+            web.get("/api/leaderboard", wrap_http_handler(api_server.get_leaderboard, allow_cors)),
+            web.get("/api/farmer_info", wrap_http_handler(api_server.get_farmer_info, allow_cors)),
+            web.get("/api/login", wrap_http_handler(api_server.get_login, allow_cors)),
         ]
     )
-    # Production will use nginx for serving static files.
-    if api_server.args.mode == "test":
-        app.add_routes([web.get("/", wrap_http_handler(api_server.index))])
-        app.router.add_static('/', api_server.config["home_page"])
     app_runner = aiohttp.web.AppRunner(app, access_log=None)
     await app_runner.setup()
     ssl_context = get_ssl_context(api_server.config)
