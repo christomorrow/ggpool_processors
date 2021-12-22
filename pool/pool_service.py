@@ -88,8 +88,8 @@ class PoolService(pool.Pool):
                 await self.test.failed(error_msg)
 
     async def compute_pool_info_loop(self):
-        update_pool_summary_watch = StopWatch(mins=15, first_run=True)
-        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=10, first_run=self.first_run)
+        update_pool_summary_watch = StopWatch(mins=15, first_run=self.first_run)
+        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=60, first_run=self.first_run)
         while not await exit_watcher.is_set():
             try:
                 await self.node.wait_for_sync(self.exit_event)
@@ -392,27 +392,19 @@ def calculate_time_to_win(global_netspace, netspace):
 def format_tebibyte(tebibyte: int) -> str:
     if not isinstance(tebibyte, int) or tebibyte < 0:
         return "Invalid"
-    LABELS = ("TiB", "PiB", "EiB", "ZiB", "YiB")
-    BASE = 1024
-    value = tebibyte / BASE
-    for label in LABELS:
-        value /= BASE
-        if value < BASE:
-            return f"{value:.2f} {label}"
-    return f"{value:.2f} {LABELS[-1]}"
+    labels = {0: "TiB", 1: "PiB", 2: "EiB", 3: "ZiB", 4: "YiB"}
+    base = 1024
+    key = 0
+    while tebibyte >= base and key < 6:
+        tebibyte /= base
+        key += 1
+    return f"{tebibyte:.3f} {labels[key]}"
 
 
 def byte_to_tebibyte(byte: int) -> int:
     if not isinstance(byte, int) or byte < 0:
         raise ValueError("Invalid value %s" % byte)
-    LABELS = ("MiB", "GiB", "TiB")
-    BASE = 1024
-    value = byte / BASE
-    for label in LABELS:
-        value /= BASE
-        if value < BASE:
-            return value
-    return value
+    return byte / 1024 ** 4
 
 
 def calculate_farmer_netspace(points: int, time_period_secs: int) -> str:
