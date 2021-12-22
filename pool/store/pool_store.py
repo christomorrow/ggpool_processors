@@ -573,10 +573,12 @@ class PoolStore(MysqlStore):
             # pool_data contain all data in pool_data table, here we only save pool info data.
             name_to_info_cls = pool_data_record.name_to_cls()
             for name, value in pool_data.items():
+                type = ''
                 if name in name_to_info_cls:
                     value = value.to_json()
+                    type = 'json'
                 await cursor.execute(
-                    "UPDATE pool_data SET value=%s, type='json' WHERE name=%s", (value, name))
+                    "UPDATE pool_data SET value=%s, type=%s WHERE name=%s", (value, type, name))
             await connection.commit()
 
     async def init_pool_info(self):
@@ -706,18 +708,13 @@ class PoolStore(MysqlStore):
                 last_timestamp = rows[-1][1]
             return result_dict, last_timestamp
 
-    async def update_pool_summary(self):
-        async with self.pool() as (connection, cursor):
+    async def get_pool_summary(self):
+        async with self.pool(aiomysql.DictCursor) as (connection, cursor):
             await cursor.execute(
-                "UPDATE pool_data SET value=(SELECT COUNT(*) FROM farmers WHERE is_pool_member=1) "
-                "WHERE name='farmer_online'")
-            await cursor.execute(
-                "UPDATE pool_data SET value=(SELECT COUNT(*) FROM collected_coins "
-                "WHERE timestamp > now() - interval 1 DAY) WHERE name='block_farmed_day'")
-            await cursor.execute(
-                "UPDATE pool_data SET value=(SELECT COUNT(*) FROM collected_coins "
-                "WHERE timestamp > now() - interval 30 DAY) WHERE name='block_farmed_month'")
-            await connection.commit()
+                "SELECT (SELECT COUNT(*) FROM farmers WHERE is_pool_member=1) AS farmer_online,"
+                "(SELECT COUNT(*) FROM collected_coins WHERE timestamp > now() - interval 1 DAY) as block_farmed_day,"
+                "(SELECT COUNT(*) FROM collected_coins WHERE timestamp > now() - interval 30 DAY) as block_farmed_month")
+            return await cursor.fetchone()
 
     async def get_recent_farmed_blocks(self):
         """Fetches recent win blocks.

@@ -60,9 +60,7 @@ class PoolService(pool.Pool):
         self.add_task(self.wallet_report_loop)
         self.add_task(self.compute_farmer_statistics_loop)
         self.add_task(self.compute_pool_info_loop)
-
         self.add_task(self.clean_database_loop)
-        await self.test.passed()
         logging.info('PoolService started.')
 
     async def wallet_report_loop(self):
@@ -90,8 +88,8 @@ class PoolService(pool.Pool):
                 await self.test.failed(error_msg)
 
     async def compute_pool_info_loop(self):
-        update_pool_summary_watch = StopWatch(mins=15, first_run=self.first_run)
-        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=60, first_run=self.first_run)
+        update_pool_summary_watch = StopWatch(mins=15, first_run=True)
+        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=10, first_run=self.first_run)
         while not await exit_watcher.is_set():
             try:
                 await self.node.wait_for_sync(self.exit_event)
@@ -100,7 +98,8 @@ class PoolService(pool.Pool):
 
                 # Infrequent tasks.
                 if update_pool_summary_watch.expired():
-                    await self.store.update_pool_summary()
+                    pool_summary = await self.store.get_pool_summary()
+                    pool_data.update(pool_summary)
                     await self.compute_global_info(pool_data)
 
                 await self.compute_pool_info(pool_data)

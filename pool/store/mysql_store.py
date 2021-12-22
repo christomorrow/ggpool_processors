@@ -10,7 +10,7 @@ import socket
 from . import key_gen
 
 # Ignore spams from aiomysql.
-warnings.filterwarnings("ignore", module=r"aiomysql")
+#warnings.filterwarnings("ignore", module=r"aiomysql")
 
 USER = "dbmasteruser"
 # Production requires SSL and encrypted password from locally stored file ~/.keys/db_key
