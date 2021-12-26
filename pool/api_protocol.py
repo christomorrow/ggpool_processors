@@ -32,9 +32,19 @@ class GlobalInfo:
         date: str = ""  # Date
         price: float = ""  # Usd amount.
 
+    @dataclass
+    class Notice:
+        """Page notification message."""
+        page: str
+        title: str
+        message: str
+        type: str
+        enable: bool
+
     global_netspace: float = 0  # Current netspace.
     coin_prices: List[CoinPrice] = field(default_factory=list)  # List of coin prices (XHC, BTC)
     btc_price: float = 0
+    notices: List[Notice] = field(default_factory=list)
 
 
 @dataclass_json
@@ -163,13 +173,13 @@ class FarmerInfo:
         online: bool = False
         # List of x number of partials sent by this farmer.
         partials: List[Partial] = field(default_factory=list)
+        difficulty: int = 0  # Harvester current difficultly settings.
 
     # Unique farmer ID provided by farmer client.
     launcher_id: str = ""
     # Total farmer points earned from submitted partials so far (x hours window).
     points: int = 0
-    # Farmer current difficultly settings.
-    difficulty: int = 0
+
     # Whether the farmer is subscribed to our pool or not.
     is_pool_member: bool = False
     # Unpaid XCH. Current amount XCH pool owes farmer. When payment is

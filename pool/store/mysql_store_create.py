@@ -45,7 +45,7 @@ async def create_table(loop, clear_table, db_name):
             #await cursor.execute("DROP TABLE IF EXISTS process_configs;")
             #await cursor.execute("DROP TABLE IF EXISTS pool_configs;")
             #await cursor.execute("DROP TABLE IF EXISTS promotions;")
-
+            #await cursor.execute("DROP TABLE IF EXISTS notices;")
         # Holds farmer account information.
         await cursor.execute(
             (
@@ -256,7 +256,9 @@ async def create_table(loop, clear_table, db_name):
             (
                 "CREATE TABLE IF NOT EXISTS harvesters("
                 "harvester_id VARCHAR(100) NOT NULL PRIMARY KEY,"  # dataclass name.
-                "alias VARCHAR(100)"  # Front-end label for discount.
+                "alias VARCHAR(100),"  # Front-end label for discount.
+                "difficulty bigint,"  # Farmer current difficultly settings.
+                "launcher_id VARCHAR(100)"  # Unique farmer ID provided by farmer client.
                 ")"
             )
         )
@@ -274,6 +276,17 @@ async def create_table(loop, clear_table, db_name):
             "coin_hash VARCHAR(100),"
             "started tinyint"
             ")"
+        )
+        await cursor.execute(
+            (
+                "CREATE TABLE IF NOT EXISTS notices("
+                "page VARCHAR(100) NOT NULL PRIMARY KEY,"
+                "title VARCHAR(100),"
+                "message TEXT,"
+                "type VARCHAR(100),"
+                "enable tinyint"
+                ")"
+            )
         )
         await show_table(store, 'farmers')
         await show_table(store, 'partials')

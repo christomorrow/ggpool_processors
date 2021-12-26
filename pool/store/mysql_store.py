@@ -10,7 +10,9 @@ import socket
 from . import key_gen
 
 # Ignore spams from aiomysql.
-#warnings.filterwarnings("ignore", module=r"aiomysql")
+# Specifically when using INSERT IGNORE queries.
+# https://github.com/google/grr/issues/451
+warnings.filterwarnings("ignore", module=r"aiomysql")
 
 USER = "dbmasteruser"
 # Production requires SSL and encrypted password from locally stored file ~/.keys/db_key

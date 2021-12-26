@@ -3,7 +3,7 @@ import aiomysql
 import gzip
 from aiocache import cached, Cache
 
-from ..api_protocol import FarmerInfo
+from ..api_protocol import FarmerInfo, GlobalInfo
 from .pool_store import PoolStore
 from .. import api_protocol
 from ..util import datetime_format_iso
@@ -13,8 +13,21 @@ from ..record import FarmerLoginRecord
 class ApiStore(PoolStore):
 
     @cached(ttl=120, cache=Cache.MEMORY)
+    async def get_global_info(self) -> Any:
+        async with self.pool() as (connection, cursor):
+            await cursor.execute("SELECT value, type FROM pool_data WHERE name='GlobalInfo'")
+            row = await cursor.fetchone()
+            info = GlobalInfo.from_json(row[0])
+
+            await cursor.execute("SELECT page, title, message, type, enable FROM notices")
+            rows = await cursor.fetchall()
+            for row in rows:
+              info.notices.append(GlobalInfo.Notice(*row))
+            return info
+
+
+    @cached(ttl=120, cache=Cache.MEMORY)
     async def get_pool_data(self, name: str) -> Any:
-        """Get global and pool data."""
         async with self.pool() as (connection, cursor):
             await cursor.execute("SELECT value, type FROM pool_data WHERE name=%s", name)
             row = await cursor.fetchone()
@@ -38,7 +51,6 @@ class ApiStore(PoolStore):
                 farmer = FarmerInfo.from_json(statistics_json)
                 farmer.launcher_id = row["launcher_id"]
                 farmer.points = int(row["points"])
-                farmer.difficulty = int(row["difficulty"])
                 farmer.is_pool_member = True if row["is_pool_member"] == 1 else False
                 farmer.xch = int(row["xch"]) / (10 ** 12)
                 farmer.date = datetime_format_iso(row["timestamp"])

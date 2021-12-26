@@ -73,18 +73,12 @@ class ApiServer:
         await self.store.close()
         logging.info("Server stopped.")
 
-    async def index(self, _) -> web.Response:
-        """Returns the index page.
-        """
-        index_html = self.config["home_page"] + "/index.html"
-        return web.FileResponse(index_html)
-
     async def get_global_info(self, _) -> web.Response:
         """Returns GlobalInfo json.
 
         Contains coin prices, global netspaces; generally displayed on top of the page.
         """
-        info: GlobalInfo = await self.store.get_pool_data("GlobalInfo")
+        info: GlobalInfo = await self.store.get_global_info()
         return obj_to_compressed_response(info)
 
     async def get_pool_info(self, _) -> web.Response:
@@ -152,7 +146,8 @@ async def start():
     api_server = ApiServer()
     await api_server.start()
 
-    allow_cors = api_server.args.mode != "prod"
+    allow_cors = True  # TODO: Disable CORS.
+    # allow_cors = api_server.args.mode != "prod"
     app = web.Application()
     app.add_routes(
         [

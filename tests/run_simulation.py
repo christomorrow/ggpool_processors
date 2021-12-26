@@ -1,18 +1,18 @@
 """
 1. Wipe database:
-pool.sh test tests.run_farmer_simulation clear_test_data
+pool.sh test tests.run_simulation clear_test_data
 
 2. Run pool processors in sim mode.
 pool.sh launcher start --mode=sim
 
 3. Run in the following order:
-pool.sh test tests.run_farmer_simulation post_farmer --iteration=1
-pool.sh test tests.run_farmer_simulation post_partial --iteration=1
-pool.sh test tests.run_farmer_simulation create_win_block
-pool.sh test tests.run_farmer_simulation assert_coin_distributed
+pool.sh test tests.run_simulation post_farmer --iteration=1
+pool.sh test tests.run_simulation post_partial --iteration=1
+pool.sh test tests.run_simulation create_win_block
+pool.sh test tests.run_simulation assert_coin_distributed
 
-Or run #1 and #3 automatically:
-pool.sh test tests.run_farmer_simulation auto_generate_test_data
+Or run #3 automatically:
+pool.sh test tests.run_simulation auto_generate_test_data
 
 4. Test pool statistics:
 pool.sh test tests.pool_service_test
@@ -120,7 +120,7 @@ async def clear_test_data():
         await cursor.execute("DELETE FROM partials")
         await cursor.execute("DELETE FROM pool_fee_payouts")
         await cursor.execute("DELETE FROM payouts")
-        await cursor.execute("UPDATE farmers SET points=0, xch=0, num_harvester=0, "
+        await cursor.execute("UPDATE farmers SET points=0, xch=0, "
                              "block_reward='{}', found_block='{}', statistics=NULL, num_found_block=0, total_paid_xch=0")
         await cursor.execute("DELETE FROM collected_coins")
         await cursor.execute("UPDATE pool_data SET value=0 WHERE name IN ('block_farmed_day', "
@@ -143,6 +143,7 @@ def auto_generate_test_data():
         post_partial("7f96", 1)
         time.sleep(5)
     create_win_block("2070")
+    print("Waiting 5 minutes to generate the next win block...")  # Allow time for difficulty update.
     time.sleep(120)  # Wait for new peak.
     create_win_block("7f96")
     # 15 seconds + 50 seconds from below = enough time for pool_service to update found_block.

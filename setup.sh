@@ -45,6 +45,10 @@ function prereq {
         echo "export CHIA_ROOT=~/.chia/$blockchain_net" >> ~/.profile
     fi
     source ~/.profile
+
+    # Add swap file.
+    sudo fallocate -l 4G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile \
+    && sudo swapon /swapfile && echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab && free -h
 }
 
 function blockchain {

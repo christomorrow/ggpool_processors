@@ -111,7 +111,7 @@ class Node:
 
     async def get_recent_signage_point_or_eos(self, sp_hash, end_of_sub_slot):
         # Try twice in case blockchain data hasn't caught up.
-        for _ in range(2):
+        for _ in range(3):
             if end_of_sub_slot:
                 eos_cache = self.recent_eos_cache.get(sp_hash)
                 if eos_cache and (time.time() - eos_cache[1]) < self.sp_or_eos_cache_expire_time_secs:
@@ -131,7 +131,7 @@ class Node:
                     self.recent_signage_point_cache.put(sp_hash, (response, time.time()))
                     return response
             # Try again after 10 seconds in case we just didn't yet receive the signage point.
-            await asyncio.sleep(10)
+            await asyncio.sleep(2)
         return None
 
     async def get_recent_signage_point_or_eos_mock(self, sp_hash, end_of_sub_slot):

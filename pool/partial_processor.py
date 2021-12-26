@@ -59,6 +59,7 @@ class PartialProcessor(pool.Pool):
         self.all_farmer_difficulties = None
         # Another check to make sure we don't re-disitrubte coin that's already distributed.
         self.distributed_coin_hashes: Set[bytes32] = set()
+        self.first_run = self.args.mode in ("test", "sim")
 
     async def start(self):
         await super().start()
@@ -77,11 +78,12 @@ class PartialProcessor(pool.Pool):
         self.pool_fee = self.pool_config["pool_fee"]
         self.number_of_partials_target: int = self.pool_config["number_of_partials_target"]
         self.difficulty_time_target: int = self.pool_config["difficulty_time_target"]
-        self.min_difficulty = uint64(self.pool_config["min_difficulty"])  # 10 difficulty is about 1 proof a day per plot
+        self.default_difficulty: uint64 = uint64(self.pool_config["default_difficulty"])
 
         await self.node.wait_for_sync(self.exit_event)
         self.all_farmer_partials = await self.store.get_all_partials(self.partial_window_time_secs)
         self.all_farmer_difficulties = await self.store.get_all_difficulties()
+        self.all_harvester_ids = await self.store.get_all_harvester_ids()
         self.add_task(self.confirm_partials_loop)
         self.add_task(self.distribute_block_reward_loop)
         self.add_task(self.save_partial_loop)
@@ -135,28 +137,43 @@ class PartialProcessor(pool.Pool):
                 await self.test.failed(error_msg)
 
     async def update_farmer_difficulty_loop(self):
-        """Periodically update farmer difficulty."""
-        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=300, first_run=True)
+        """Periodically update farmer difficulty.
+
+        For each farmer, get the minimum difficulty of all its harvesters.
+        """
+        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=300, first_run=self.first_run)
         while not await exit_watcher.is_set():
-            pending_new_difficulties = []
-            time_now = time.time()
-            for launcher_id, current_difficulty in self.all_farmer_difficulties.items():
-                # Decide whether to update the difficulty.
-                recent_partials = self.all_farmer_partials.get(launcher_id, [])
-                # Only update the difficulty if we meet certain conditions.
-                new_difficulty: uint64 = get_new_difficulty(
-                    recent_partials,
-                    self.number_of_partials_target,
-                    self.difficulty_time_target,
-                    current_difficulty,
-                    time_now,
-                    self.min_difficulty,
-                )
-                if current_difficulty != new_difficulty:
-                    pending_new_difficulties.append((new_difficulty, launcher_id))
-                    self.all_farmer_difficulties[launcher_id] = new_difficulty
-            if pending_new_difficulties:
-                await self.store.update_difficulties(pending_new_difficulties)
+            try:
+                pending_new_difficulties = []
+                time_now = time.time()
+                for launcher_id, current_difficulty in self.all_farmer_difficulties.items():
+                    recent_partials = self.all_farmer_partials.get(launcher_id, [])
+                    harvester_ids = set([p[2] for p in recent_partials])
+                    new_difficulties = []
+                    for harvester_id in harvester_ids:
+                        # Decide whether to update the difficulty.
+                        partials = [p for p in recent_partials if p[2] == harvester_id]
+                        partials = sorted(partials, key=lambda tup: tup[0], reverse=True)
+                        partials = partials[:self.number_of_partials_target]
+                        if partials:
+                            # Only update the difficulty if we meet certain conditions.
+                            new_difficulty = get_new_difficulty(
+                                partials,
+                                self.number_of_partials_target,
+                                self.difficulty_time_target,
+                                current_difficulty,
+                                time_now,
+                                self.default_difficulty,
+                            )
+                            new_difficulties.append(new_difficulty)
+                    if new_difficulties and min(new_difficulties) != current_difficulty:
+                        pending_new_difficulties.append((min(new_difficulties), launcher_id))
+
+                if pending_new_difficulties:
+                    await self.store.update_difficulties(pending_new_difficulties)
+            except Exception as e:
+                self.print_loop_error(e)
+                raise e
 
     async def check_and_confirm_partial(self, partial: PendingPartialRecord) -> None:
         """Check the remaining verification for this partial and optionally update points."""
@@ -170,8 +187,8 @@ class PartialProcessor(pool.Pool):
                 logging.debug(f"Partial SP/EOS reverted: {partial.sp_hash}")
                 return
 
-            # Now we know that the partial came on time, but also that the signage point / EOS is still in the
-            # blockchain. We need to check for double submissions.
+            # Now we know that the partial came on time, but also that the signage point / EOS
+            # is still in the blockchain. We need to check for double submissions.
             if self.recent_points_added.get(partial.proof_of_space_hash):
                 logging.debug(f"Double signage point submitted for proof: {partial}")
                 return
@@ -201,15 +218,24 @@ class PartialProcessor(pool.Pool):
                 return
 
             # Use store lock to serialize |self.all_farmer_partials| update.
+            launcher_id = farmer_record.launcher_id.hex()
+            harvester_id = partial.harvester_id.hex()
             async with self.store.lock:
-                launcher_id = farmer_record.launcher_id.hex()
                 now_time = time.time()
                 if launcher_id in self.all_farmer_partials:
-                    self.all_farmer_partials[launcher_id].append((now_time, partial.points_received))
+                    self.all_farmer_partials[launcher_id].append(
+                        (now_time, partial.points_received, harvester_id))
                 else:
-                    self.all_farmer_partials[launcher_id] = [(now_time, partial.points_received)]
-
+                    self.all_farmer_partials[launcher_id] = [
+                        (now_time, partial.points_received, harvester_id)]
                 self.valid_partials.append(partial)
+
+            if launcher_id not in self.all_farmer_difficulties:
+                self.all_farmer_difficulties[launcher_id] = self.default_difficulty
+            if harvester_id not in self.all_harvester_ids:
+                await self.store.add_harvester(launcher_id, harvester_id)
+                self.all_harvester_ids.add(harvester_id)
+
             logging.debug(
                 f"Confirmed {partial.points_received} points for farmer "
                 f"{farmer_record.launcher_id}."
@@ -237,6 +263,11 @@ class PartialProcessor(pool.Pool):
             total_point += point_sum_dict[launcher_id]
         # TODO: Reduce the number of calls to update_farmer_points.
         await self.store.update_farmer_points(point_sum_dict)
+        # Clear farmer with no partials.
+        async with self.store.lock:
+            for k in list(self.all_farmer_partials.keys()):
+                if not self.all_farmer_partials[k]:
+                    del self.all_farmer_partials[k]
         return point_sum_dict, total_point
 
     async def distribute_block_reward_loop(self):

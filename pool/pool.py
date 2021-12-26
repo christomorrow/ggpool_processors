@@ -125,7 +125,7 @@ class Pool:
                 self.print_loop_error(e)
 
     def add_task(self, task: Callable):
-        self.tasks.append(asyncio.create_task(task()))
+        self.tasks.append(asyncio.create_task(task(), name=task.__name__))
 
     def print_loop_error(self, e):
         error_stack = traceback.format_exc()
@@ -141,6 +141,8 @@ class Pool:
             num_task = len(self.tasks)
             if num_running < num_task:
                 status = f"{num_running}/{num_task}"
+                stopped_task_names = [t.get_name() for t in self.tasks if t.done()]
+                logging.warning(f"Stopped task: {stopped_task_names}")
             else:
                 status = "running"
             await self.store.update_process_status(self.process_name, status)

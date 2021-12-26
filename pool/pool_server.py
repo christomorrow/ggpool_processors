@@ -127,7 +127,7 @@ class PoolServer(Pool):
 
     async def put_pending_point_partials_loop(self):
         """
-        Periodically contacts the full node to get the latest state of the blockchain
+        Periodically contacts the full node to get the latest state of the blockchain.
         """
         exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=10)
         while not await exit_watcher.is_set():
@@ -403,7 +403,8 @@ class PoolServer(Pool):
             await self.test.failed("authentication_token_error")
             return authentication_token_error
 
-        farmer_record: Optional[FarmerRecord] = await self.store.get_farmer_record(partial.payload.launcher_id)
+        farmer_record: Optional[FarmerRecord] = await self.store.get_farmer_record(
+            partial.payload.launcher_id)
         if farmer_record is None:
             await self.test.failed(f"Farmer with launcher_id {partial.payload.launcher_id.hex()} not known.")
             return error_response(
@@ -576,7 +577,7 @@ class PoolServer(Pool):
 
         async def update_farmer_later():
             await asyncio.sleep(self.farmer_update_cooldown_seconds)
-            await self.store.update_farmer_record(FarmerRecord.from_json_dict(farmer_dict), metadata)
+            await self.store.update_farmer_sub_record(FarmerRecord.from_json_dict(farmer_dict), metadata)
             self.farmer_update_blocked.remove(launcher_id)
             logging.debug(f"Updated farmer: {response_dict}")
 
@@ -666,13 +667,12 @@ class PoolServer(Pool):
 
         if required_iters >= self.iters_limit:
             error_msg = (f"Proof of space has required iters {required_iters}, "
-                         "too high for difficulty " f"{current_difficulty}.")
-            await self.test.failed(error_msg)
-            logging.debug(error_msg)
+                         f"too high for difficulty {current_difficulty}. "
+                         f"Harvester ID: {partial.payload.harvester_id.hex()}.")
+            logging.warning(error_msg)
             return error_dict(PoolErrorCode.PROOF_NOT_GOOD_ENOUGH, error_msg)
 
         await self.pending_point_partials.put((partial, current_difficulty))
-
         await self.test.passed()
         return PostPartialResponse(farmer_record.difficulty).to_json_dict()
 

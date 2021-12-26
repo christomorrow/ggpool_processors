@@ -234,7 +234,7 @@ class PoolService(pool.Pool):
             leaderboard.leaders.append(
                 Leaderboard.Leader(
                     farmer.alias if farmer.alias else farmer.launcher_id,
-                    format_tebibyte(farmer.plot_size),
+                    farmer.plot_size,
                     farmer.points,
                     farmer.date
                 )
@@ -243,7 +243,7 @@ class PoolService(pool.Pool):
 
     def compute_farmer_statistics(self, farmer, global_points, payouts, row_dict, rank):
         farmer.rank = rank
-        farmer.share_percent = (farmer.points / float(global_points)) * 100
+        farmer.share_percent = round((farmer.points / float(global_points)) * 100, 4)
 
         farmer.shares.append(FarmerInfo.Share(farmer.points, farmer.share_percent))
         farmer.shares = farmer.shares[-50:]  # Keep last 50 shares.
@@ -302,13 +302,14 @@ class PoolService(pool.Pool):
             if not harvester.plot_sizes or not within_minute(harvester.plot_sizes[-1].date, 10):
                 average = statistics.mean(
                     [p.size for p in harvester.plot_sizes]) if harvester.plot_sizes else harvester.plot_size
+                average = round(average, 3)
                 harvester.plot_sizes.append(
                     FarmerInfo.Harvester.PlotSize(datetime_utcnow_iso(), harvester.plot_size, average))
             harvester.plot_sizes = [p for p in harvester.plot_sizes if within_24_hour(p.date)]
 
             harvester.valid_partial = sum(1 for p in harvester.partials if p.valid)
             harvester.invalid_partial = len(harvester.partials) - harvester.valid_partial
-            min_harvester_online_mins = 10
+            min_harvester_online_mins = 30  # TODO: Make base on smallest harvester size.
             harvester.online = within_minute(harvester.last_seen, min_harvester_online_mins)
 
         # Remove obsolete harvester.
@@ -316,7 +317,7 @@ class PoolService(pool.Pool):
         farmer.harvesters = [h for h in farmer.harvesters
                              if within_day(h.last_seen, min_obsolete_harvester_days)]
 
-        farmer.plot_size = sum(h.plot_size for h in farmer.harvesters)
+        farmer.plot_size = round(sum(h.plot_size for h in farmer.harvesters), 3)
 
     def compute_farmer_discounts(self, farmers: List[FarmerInfo], farmer_discounts: Dict,
                                  promotions: List[promotion_record.FeeDiscount]):
@@ -390,8 +391,7 @@ def calculate_time_to_win(global_netspace, netspace):
 
 
 def format_tebibyte(tebibyte: int) -> str:
-    if not isinstance(tebibyte, int) or tebibyte < 0:
-        return "Invalid"
+    tebibyte = int(tebibyte)
     labels = {0: "TiB", 1: "PiB", 2: "EiB", 3: "ZiB", 4: "YiB"}
     base = 1024
     key = 0
@@ -402,8 +402,7 @@ def format_tebibyte(tebibyte: int) -> str:
 
 
 def byte_to_tebibyte(byte: int) -> int:
-    if not isinstance(byte, int) or byte < 0:
-        raise ValueError("Invalid value %s" % byte)
+    tebibyte = int(byte)
     return byte / 1024 ** 4
 
 
@@ -415,7 +414,7 @@ def calculate_farmer_netspace(points: int, time_period_secs: int) -> str:
     # 10 / 86400 = 0.0001157 points/second and devide by one plot size (106GiB)
     point_per_byte = 0.0001157 / 106364865085
     space_byte = points / (point_per_byte * time_period_secs)
-    return byte_to_tebibyte(int(space_byte))
+    return round(byte_to_tebibyte(int(space_byte)), 3)
 
 
 def main():

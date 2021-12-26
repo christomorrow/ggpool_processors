@@ -84,32 +84,17 @@ class PoolStore(MysqlStore):
             )
             await connection.commit()
 
-    async def update_farmer_record(self, farmer_record: FarmerRecord):
-        # TODO: Only update fields that changed.
+    async def update_farmer_sub_record(self, farmer_record: FarmerRecord):
         async with self.pool() as (connection, cursor):
             await cursor.execute(
                 "UPDATE farmers SET "
-                "p2_singleton_puzzle_hash=%s, "
-                "delay_time=%s, "
-                "delay_puzzle_hash=%s, "
                 "authentication_public_key=%s, "
-                "singleton_tip=%s, "
-                "singleton_tip_state=%s, "
-                "difficulty=%s, "
                 "payout_instructions=%s, "
-                "is_pool_member=%s,"
                 "region=%s,"
                 "WHERE launcher_id=%s",
                 (
-                    farmer_record.p2_singleton_puzzle_hash.hex(),
-                    str(farmer_record.delay_time),
-                    farmer_record.delay_puzzle_hash.hex(),
                     bytes(farmer_record.authentication_public_key).hex(),
-                    bytes(farmer_record.singleton_tip),
-                    bytes(farmer_record.singleton_tip_state),
-                    str(farmer_record.difficulty),
                     farmer_record.payout_instructions,
-                    int(farmer_record.is_pool_member),
                     farmer_record.region,
                     farmer_record.launcher_id.hex()
                 ),
@@ -129,6 +114,22 @@ class PoolStore(MysqlStore):
                 return None
             return self._row_to_farmer_record(row)
 
+    @cached(ttl=60, cache=Cache.MEMORY)
+    async def get_farmer_record_with_harvester(self, launcher_id: bytes32, harvester_id="") -> Optional[FarmerRecord]:
+        """Not used ATM."""
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                "SELECT farmers.launcher_id, p2_singleton_puzzle_hash, delay_time, delay_puzzle_hash, "
+                "authentication_public_key, singleton_tip, singleton_tip_state, points, "
+                "harvesters.difficulty, payout_instructions, is_pool_member, xch, discount, region "
+                "FROM farmers LEFT JOIN harvesters ON farmers.launcher_id=harvesters.launcher_id "
+                "AND harvesters.harvester_id=%s WHERE farmers.launcher_id=%s",
+                (harvester_id, launcher_id.hex()))
+            row = await cursor.fetchone()
+            if row is None:
+                return None
+            return self._row_to_farmer_record(row)
+
     async def get_farmer_records_for_p2_singleton_phs(self, puzzle_hashes: Set[bytes32]) -> List[FarmerRecord]:
         if len(puzzle_hashes) == 0:
             return []
@@ -136,13 +137,20 @@ class PoolStore(MysqlStore):
         async with self.pool() as (connection, cursor):
             await cursor.execute(
                 'SELECT launcher_id, p2_singleton_puzzle_hash, delay_time, delay_puzzle_hash, '
-                'authentication_public_key, singleton_tip, singleton_tip_state, points, difficulty, '
+                'authentication_public_key, singleton_tip, singleton_tip_state, points, 0, '
                 'payout_instructions, is_pool_member, xch, discount, region '
                 f'FROM farmers WHERE p2_singleton_puzzle_hash in ({"%s," * (len(puzzle_hashes_db) - 1)}%s)',
                 (puzzle_hashes_db)
             )
             rows = await cursor.fetchall()
             return [self._row_to_farmer_record(row) for row in rows]
+
+    async def add_harvester(self, launcher_id, harvester_id):
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                "INSERT IGNORE INTO harvesters (launcher_id, harvester_id) "
+                "values (%s,%s)", (launcher_id, harvester_id))
+            await connection.commit()
 
     async def update_difficulties(self, difficulties: List[Tuple]):
         await self.execute_multi(
@@ -267,9 +275,6 @@ class PoolStore(MysqlStore):
             "UPDATE farmers SET points=%s WHERE launcher_id=%s", data)
 
     async def add_pending_point_partials(self, pending_partials):
-        """
-        TODO: Optimize for multiple connections.
-        """
         data = []
         for partial, points_received in pending_partials:
           data.append((
@@ -293,7 +298,8 @@ class PoolStore(MysqlStore):
         async with self.pool() as (connection, cursor):
             await cursor.execute(
                 "SELECT id, launcher_id, sp_hash, pool_contract_puzzle_hash, proof_of_space_hash, "
-                "end_of_sub_slot, points_received FROM partials WHERE timestamp_epoc < (UNIX_TIMESTAMP() - %s) "
+                "end_of_sub_slot, points_received, harvester_id FROM partials "
+                "WHERE timestamp_epoc < (UNIX_TIMESTAMP() - %s) "
                 "AND is_valid=0 AND id > %s ORDER BY id ASC",
                 (partial_confirmation_delay, last_index)
             )
@@ -306,7 +312,8 @@ class PoolStore(MysqlStore):
                     bytes.fromhex(row[3]),
                     bytes.fromhex(row[4]),
                     True if row[5] == 1 else False,
-                    row[6]
+                    row[6],
+                    bytes.fromhex(row[7])
                 ) for row in rows]
             if rows:
                 last_index = rows[-1][0]
@@ -327,14 +334,14 @@ class PoolStore(MysqlStore):
         start_window_time = time.time() - partial_window_time_secs
         async with self.pool() as (connection, cursor):
             await cursor.execute(
-                "SELECT launcher_id, timestamp_epoc, points_received from partials "
+                "SELECT launcher_id, timestamp_epoc, points_received, harvester_id from partials "
                 "WHERE timestamp_epoc > %s AND is_valid=1 ORDER BY timestamp_epoc ASC",
                 (start_window_time)
             )
             rows = await cursor.fetchall()
             partial_dict = dict((row[0], []) for row in rows)
             for row in rows:
-                partial_dict[row[0]].append((uint64(row[1]),uint64(row[2])))
+                partial_dict[row[0]].append((uint64(row[1]), uint64(row[2]), row[3]))
             return partial_dict
 
     async def add_coin_to_be_collected(self, coin_record: CoinRecord):
@@ -624,7 +631,6 @@ class PoolStore(MysqlStore):
                     farmer = FarmerInfo.from_json(statistics_json)
                     farmer.launcher_id = row["launcher_id"]
                     farmer.points = int(row["points"])
-                    farmer.difficulty = int(row["difficulty"])
                     farmer.is_pool_member = True if row["is_pool_member"] == 1 else False
                     farmer.xch = uint64(row["xch"]) / (10 ** 12)
                     farmer.date = datetime_format_iso(row["timestamp"])
@@ -770,4 +776,10 @@ class PoolStore(MysqlStore):
         async with self.pool() as (connection, cursor):
             await cursor.execute("SELECT harvester_id, alias FROM harvesters")
             rows = await cursor.fetchall()
-            return dict((harvester_id, {"alias": alias}) for launcher_id, alias in rows)
+            return dict((harvester_id, {"alias": alias}) for harvester_id, alias in rows)
+
+    async def get_all_harvester_ids(self) -> Set[str]:
+        async with self.pool() as (connection, cursor):
+            await cursor.execute("SELECT harvester_id FROM harvesters")
+            rows = await cursor.fetchall()
+            return set(r[0] for r in rows)

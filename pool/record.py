@@ -46,6 +46,7 @@ class PendingPartialRecord(Streamable):
     proof_of_space_hash: bytes32  # This is the latest public key of the farmer (signs all partials)
     end_of_sub_slot: bool  # If the farmer leaves the pool, this gets set to False
     points_received: uint64
+    harvester_id: bytes32
 
 
 @dataclass(frozen=True)

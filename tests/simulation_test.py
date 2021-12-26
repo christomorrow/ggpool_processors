@@ -60,7 +60,6 @@ class SimulationTest(IsolatedAsyncioTestCase):
     async def test_basic_farmer_data(self):
         farmers, _ = await self.store.get_all_farmer_data()
         for farmer in farmers:
-            self.assertTrue(farmer.difficulty)
             self.assertTrue(farmer.shares)
             pprint.pprint(farmer.to_json())
 
