@@ -171,7 +171,7 @@ class PoolService(pool.Pool):
         for region, label in region_labels.items():
             total_tib = sum(
                 f.plot_size for f in farmers if farmer_row_dict[f.launcher_id]["region"] == region)
-            plot_sizes[label] = total_tib
+            plot_sizes[label] = round(total_tib, 3)
 
         netspace = PoolInfo.Netspace(
             date=datetime_utcnow_iso(),

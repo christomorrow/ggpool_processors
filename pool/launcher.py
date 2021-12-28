@@ -185,7 +185,7 @@ class Launcher:
                     progress_height = blockchain_state["sync"]["sync_progress_height"]
                     tip_height = blockchain_state["sync"]["sync_tip_height"]
                     if tip_height > 0:
-                        synced_percent = "%.1f%%" % ((progress_height / float(tip_height)) * 100)
+                        synced_percent = "%s%" % round((progress_height / float(tip_height)) * 100, 2)
                         await self.store.update_process_status("node", synced_percent)
                     else:
                         await self.store.update_process_status("node", "unkown")
