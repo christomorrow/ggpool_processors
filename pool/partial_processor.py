@@ -165,7 +165,7 @@ class PartialProcessor(pool.Pool):
                                 time_now,
                                 self.default_difficulty,
                             )
-                            new_difficulties.append(new_difficulty)
+                            new_difficulties.append(int(new_difficulty))
                     if new_difficulties and min(new_difficulties) != current_difficulty:
                         pending_new_difficulties.append((min(new_difficulties), launcher_id))
 
