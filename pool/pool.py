@@ -56,7 +56,7 @@ class Pool:
 
     async def start(self):
         db_name = "chia" if self.args.mode == "prod" else "chia_staging"
-        await self.store.connect(db_name=db_name)
+        await self.store.connect(self.pool_config["database_host"], db_name=db_name)
         await self.load_pool_configs(is_first_load=True)
         self.setup_logging()
         logging.info("%s running in %s mode." % (self.process_name, self.args.mode))

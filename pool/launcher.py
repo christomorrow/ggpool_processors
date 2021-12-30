@@ -68,7 +68,7 @@ class Launcher:
     async def start(self):
         loop = asyncio.get_event_loop()
         db_name = "chia" if self.args.mode == "prod" else "chia_staging"
-        await self.store.connect(db_name=db_name)
+        await self.store.connect(self.pool_config["database_host"], db_name=db_name)
         configs, _ = await self.store.get_pool_configs()
         deep_update(self.pool_config, configs)
         self.resource_stat = LiveStat("SystemResource", self.store, self.pool_config)

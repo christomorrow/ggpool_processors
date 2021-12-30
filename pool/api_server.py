@@ -50,7 +50,7 @@ class ApiServer:
 
     async def start(self):
         db_name = "chia" if self.args.mode == "prod" else "chia_staging"
-        await self.store.connect(db_name=db_name, enable_ssl=False)  # TODO: Enable SSL (doesn't work on Windows).
+        await self.store.connect(self.config["database_host"], db_name=db_name)
         config, _ = await self.store.get_pool_configs()
         self.config.update(config)
         loki_logger.enable_logging(

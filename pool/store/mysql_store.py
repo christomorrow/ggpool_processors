@@ -16,7 +16,6 @@ warnings.filterwarnings("ignore", module=r"aiomysql")
 
 USER = "dbmasteruser"
 # Production requires SSL and encrypted password from locally stored file ~/.keys/db_key
-HOST = "ls-24617b01bb80bdae0035c6191c50c1811c7d04b1.ce5uedqhqlam.us-west-2.rds.amazonaws.com"
 ENCRYPTED_KEY = (b"gAAAAABhfPOa1NieJip1etkBQ2OhP1tTTosfMeGEUldayW3BkTSJSM37ZB4kR_zG7dmvck7Bx-"
                  b"THp9AnHuNvMOKzanh3VlDxaNWwK_T-2RV5ybIXnsyhZlWCeDrrE6DS8hbZVhCmzwuI")
 KEY_FILEPATH = os.path.expanduser("~/.ssh/db_key")
@@ -31,7 +30,7 @@ class MysqlStore:
         self.hostname = socket.gethostname()
         self.lock = asyncio.Lock()
 
-    async def connect(self, loop=None, db_name: str=None, enable_ssl=True, min_connection=3):
+    async def connect(self, host, loop=None, db_name: str=None, enable_ssl=True, min_connection=3):
         async with self.lock:
             if self.db_pool:
                 return
@@ -42,7 +41,7 @@ class MysqlStore:
                 ctx = ssl.create_default_context(cafile=pem_path)
             if not loop:
                 loop = asyncio.get_event_loop()
-            self.db_pool = await aiomysql.create_pool(host=HOST, port=3306,
+            self.db_pool = await aiomysql.create_pool(host=host, port=3306,
                                                       user=USER, password=pass_wd,
                                                       db=db_name, loop=loop,
                                                       minsize=min_connection,
