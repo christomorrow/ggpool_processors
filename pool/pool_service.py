@@ -278,12 +278,13 @@ class PoolService(pool.Pool):
 
     def compute_harvester_info(self, farmer, harvester_partials, harvester_data):
         existing_ids = set(h.harvester_id for h in farmer.harvesters)
-        for harvester_id, partials in harvester_partials.items():
+        for harvester_id in harvester_partials.keys():
             if harvester_id not in existing_ids:
                 farmer.harvesters.append(FarmerInfo.Harvester(harvester_id=harvester_id))
-            harvester = get_harvester(farmer, harvester_id)
-            harvester.alias = harvester_data.get("alias", "")
 
+        for harvester in farmer.harvesters:
+            harvester.alias = harvester_data.get("alias", "")
+            partials = harvester_partials.get(harvester.harvester_id, [])
             partial_dates = set(p.date for p in partials)
             harvester.partials = [p for p in harvester.partials if p.date not in partial_dates]
             harvester.partials.extend(partials)
@@ -307,10 +308,8 @@ class PoolService(pool.Pool):
                     FarmerInfo.Harvester.PlotSize(datetime_utcnow_iso(), harvester.plot_size, average))
             harvester.plot_sizes = [p for p in harvester.plot_sizes if within_24_hour(p.date)]
 
-            harvester.valid_partial = sum(1 for p in harvester.partials if p.valid)
+            harvester.valid_partial = sum(1 for p in harvester.partials if p.valid != -1)
             harvester.invalid_partial = len(harvester.partials) - harvester.valid_partial
-            min_harvester_online_mins = 30  # TODO: Make base on smallest harvester size.
-            harvester.online = within_minute(harvester.last_seen, min_harvester_online_mins)
 
         # Remove obsolete harvester.
         min_obsolete_harvester_days = 7

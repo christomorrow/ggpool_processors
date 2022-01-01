@@ -137,11 +137,11 @@ class PoolServer(Pool):
                 start_time = self.stat.start_time()
                 partial_list = []
                 qsize = self.pending_point_partials.qsize()
-                try:
-                  for _ in range(qsize):
-                      partial_list.append(self.pending_point_partials.get_nowait())
-                except asyncio.QueueEmpty:
-                    break
+                for _ in range(qsize):
+                    try:
+                        partial_list.append(self.pending_point_partials.get_nowait())
+                    except asyncio.QueueEmpty:
+                        break
                 if partial_list:
                     await self.store.add_pending_point_partials(partial_list)
                     await self.stat.add("add_partial_loop", start_time, level=Level.HIGH, count=len(partial_list))

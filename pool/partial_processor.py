@@ -190,6 +190,8 @@ class PartialProcessor(pool.Pool):
             # Now we know that the partial came on time, but also that the signage point / EOS
             # is still in the blockchain. We need to check for double submissions.
             if self.recent_points_added.get(partial.proof_of_space_hash):
+                async with self.store.lock:
+                    self.invalid_partials.append(partial)
                 logging.debug(f"Double signage point submitted for proof: {partial}")
                 return
             self.recent_points_added.put(partial.proof_of_space_hash, uint64(1))
@@ -200,20 +202,28 @@ class PartialProcessor(pool.Pool):
             ] = await self.node.get_and_validate_singleton_state(partial.launcher_id)
 
             if singleton_state_tuple is None:
+                async with self.store.lock:
+                    self.invalid_partials.append(partial)
                 logging.debug(f"Invalid singleton {partial.launcher_id}")
                 return
 
             _, _, is_member = singleton_state_tuple
             if not is_member:
+                async with self.store.lock:
+                    self.invalid_partials.append(partial)
                 logging.debug(f"Singleton is not assigned to this pool")
                 return
 
             farmer_record: Optional[FarmerRecord] = await self.store.get_farmer_record(partial.launcher_id)
             if partial.pool_contract_puzzle_hash != farmer_record.p2_singleton_puzzle_hash:
+                async with self.store.lock:
+                    self.invalid_partials.append(partial)
                 error_msg = "partial.pool_contract_puzzle_hash != farmer_record.p2_singleton_puzzle_hash"
                 await self.test.failed(error_msg)
-                raise Exception(error_msg)
+                return
             if not farmer_record.is_pool_member:
+                async with self.store.lock:
+                    self.invalid_partials.append(partial)
                 logging.debug(f"Farmer is not a pool member.")
                 return
 

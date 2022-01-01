@@ -161,7 +161,7 @@ class FarmerInfo:
             """Reward to farmer for a block."""
             date: str  #  Block win datetime.
             point: int  # Total farmer points earned from submitted this partial.
-            valid: bool  # Whether this partial was valid or reverted.
+            valid: int  # 1 = valid, 0 = pending, -1 = invalid
 
         harvester_id: str = ""  # Hex string ID of this harvester.
         alias: str = ""  # User defined alias name for this harvester.
@@ -170,7 +170,6 @@ class FarmerInfo:
         valid_partial: int = 0  # Number of valid partials.
         invalid_partial: int = 0  # Number of invalid partials.
         last_seen: str = ""  # Last seen datetime.
-        online: bool = False
         # List of x number of partials sent by this farmer.
         partials: List[Partial] = field(default_factory=list)
         difficulty: int = 0  # Harvester current difficultly settings.

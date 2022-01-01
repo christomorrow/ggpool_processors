@@ -92,7 +92,7 @@ async def create_table(loop, clear_table, db_name):
             "id bigint NOT NULL AUTO_INCREMENT PRIMARY KEY,"
             "timestamp_epoc bigint NOT NULL,"  # Received time. Used for fetching incoming partials.
             "launcher_id VARCHAR(100),"
-            "sp_hash text,"  # This is either the hash of the output for the signage point, or
+            "sp_hash VARCHAR(100),"  # This is either the hash of the output for the signage point, or
             #  the challenge_hash for the sub slot, if it's an end of sub slot challenge.
             "pool_contract_puzzle_hash VARCHAR(100),"  # The puzzle hash that is encoded in the
             # plots, equivalent to the p2_singleton_puzzle_hash.
@@ -108,6 +108,7 @@ async def create_table(loop, clear_table, db_name):
             ")"
         )
         await cursor.execute("ALTER TABLE partials ADD INDEX (launcher_id)")
+        await cursor.execute("ALTER TABLE partials ADD UNIQUE INDEX (sp_hash)")
 
         #  Coin we collect from farmer block wins.  All should be exactly 1.75XCH.
         await cursor.execute(

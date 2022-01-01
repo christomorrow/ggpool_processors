@@ -13,6 +13,7 @@ import os
 import yaml
 from unittest import mock
 import socket
+import datetime
 
 from chia.util.ints import uint64
 from chia.util.default_root import DEFAULT_ROOT_PATH
@@ -27,6 +28,7 @@ from pool.node import Node
 from pool.store import pool_store
 from pool import pool_service
 from pool.tools import loki_logger
+from pool.util import datetime_format_iso, datetime_utcnow_iso
 
 
 class PoolServiceTest(IsolatedAsyncioTestCase):
@@ -38,7 +40,8 @@ class PoolServiceTest(IsolatedAsyncioTestCase):
         constants: ConsensusConstants = DEFAULT_CONSTANTS.replace_str_to_bytes(**overrides)
         self.service = pool_service.PoolService(blockchain_config, constants)
         self.store = pool_store.PoolStore()
-        await self.store.connect(db_name="chia_staging", enable_ssl=False, min_connection=1)
+        db_host = self.service.pool_config["database_host"]
+        await self.store.connect(db_host, db_name="chia_staging", enable_ssl=False, min_connection=1)
 
     async def asyncTearDown(self):
         await self.store.close()
@@ -47,6 +50,28 @@ class PoolServiceTest(IsolatedAsyncioTestCase):
         netspace = uint64(101932371365583)
         netspace_tib = pool_service.byte_to_tebibyte(netspace)
         self.assertEqual(netspace_tib, 92.70695169614828)
+
+    def test_within_24_hour(self):
+        a_day_ago = int(time.time()) - (24 * 60 * 60)
+        dt = datetime.datetime.utcfromtimestamp(a_day_ago)
+        date_iso = datetime_format_iso(dt)
+        self.assertFalse(pool_service.within_24_hour(date_iso))
+
+        a_day_ago += 1
+        dt = datetime.datetime.utcfromtimestamp(a_day_ago)
+        date_iso = datetime_format_iso(dt)
+        self.assertTrue(pool_service.within_day(date_iso, 1))
+
+    def test_db_unixtime(self):
+        db_from_unixtime = datetime_format_iso("2021-12-25 00:11:15") # 1640391075
+        dt = datetime.datetime.utcfromtimestamp(1640391075)
+        date_iso = datetime_format_iso(dt)
+        print(date_iso)
+        print(db_from_unixtime)
+        self.assertEqual(date_iso, db_from_unixtime)
+
+
+
 
 
 if __name__ == "__main__":
