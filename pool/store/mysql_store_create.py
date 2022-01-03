@@ -240,6 +240,8 @@ async def create_table(loop, clear_table, db_name):
             "INSERT IGNORE INTO pool_data (name, value) VALUES('wallet_balance', '{}')")
         await cursor.execute(
             "INSERT IGNORE INTO pool_data (name, value) VALUES('statistic_indexes', '{}')")
+        await cursor.execute(
+            "INSERT IGNORE INTO pool_data (name, value) VALUES('PublicInfo', '{}')")
         await connection.commit()
 
         await cursor.execute(

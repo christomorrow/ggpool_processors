@@ -36,7 +36,7 @@ from .util import ExitWatcher, datetime_utcnow, datetime_utcnow_iso, StopWatch
 from .live_test_case import LiveTest, LiveStat, Level
 from . import pool
 from .tools import fetch_coin_price
-from .api_protocol import Leaderboard, FarmerInfo, PoolInfo, GlobalInfo
+from .api_protocol import Leaderboard, FarmerInfo, PoolInfo, GlobalInfo, PublicInfo
 from .store import promotion_record
 from .store.pool_data_record import StatisticTimestamps
 
@@ -90,6 +90,7 @@ class PoolService(pool.Pool):
 
     async def compute_pool_info_loop(self):
         update_pool_summary_watch = StopWatch(mins=15, first_run=self.first_run)
+        update_public_info_watch = StopWatch(mins=15, first_run=True)
         exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=60, first_run=self.first_run)
         while not await exit_watcher.is_set():
             try:
@@ -105,6 +106,9 @@ class PoolService(pool.Pool):
 
                 await self.compute_pool_info(pool_data)
                 await self.store.save_pool_info_data(pool_data)
+
+                if update_public_info_watch.expired():
+                    await self.compute_public_info(pool_data)
             except Exception as e:
                 error_msg = self.print_loop_error(e)
                 await self.test.failed(error_msg)
@@ -225,6 +229,16 @@ class PoolService(pool.Pool):
         # Number coin win divide by total pool space.
         # TODO: Add this (may not be necessary).
         #pool_info.coin_per_tib = pool_data.get("coin_per_tib")
+
+    async def compute_public_info(self, pool_data):
+        pool_info = pool_data.get("PoolInfo")
+        public_info = PublicInfo()
+        public_info.capacity = sum(pool_info.pool_netspaces[-1].size.values())
+        public_info.farmers_count = pool_info.farmer_online
+        public_info.blocks_found = pool_info.block_farmed_month
+        public_info.fee = 0
+        public_info.minpay = self.pool_config["payout_threshold"]
+        await self.store.update_pool_data("PublicInfo", public_info)
 
     async def compute_leaderboard_info(self, farmers: List[FarmerInfo]):
         leaderboard = Leaderboard()

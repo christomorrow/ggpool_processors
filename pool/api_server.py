@@ -25,7 +25,7 @@ from blspy import AugSchemeMPL, G2Element
 from chia.util.bech32m import decode_puzzle_hash
 from chia.util.hash import std_hash
 
-from .api_protocol import GlobalInfo, PoolInfo, Leaderboard, FarmerInfo
+from .api_protocol import GlobalInfo, PoolInfo, Leaderboard, FarmerInfo, PublicInfo
 from .store.api_store import ApiStore
 from .api_util import (
     wrap_http_handler, get_ssl_context, ResponseErrorCode, error_response,
@@ -72,6 +72,14 @@ class ApiServer:
     async def stop(self):
         await self.store.close()
         logging.info("Server stopped.")
+
+    async def get_public_info(self, _) -> web.Response:
+        """Returns PublicInfo json.
+
+        Used by miningpoolstats.stream/chia to poll our data.
+        """
+        info: PublicInfo = await self.store.get_public_info()
+        return obj_to_compressed_response(info)
 
     async def get_global_info(self, _) -> web.Response:
         """Returns GlobalInfo json.
@@ -151,6 +159,7 @@ async def start():
     app = web.Application()
     app.add_routes(
         [
+            web.get("/api/public_info", wrap_http_handler(api_server.get_public_info, allow_cors)),
             web.get("/api/global_info", wrap_http_handler(api_server.get_global_info, allow_cors)),
             web.get("/api/pool_info", wrap_http_handler(api_server.get_pool_info, allow_cors)),
             web.get("/api/leaderboard", wrap_http_handler(api_server.get_leaderboard, allow_cors)),

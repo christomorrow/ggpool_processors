@@ -24,6 +24,17 @@ class BaseData:
 
 @dataclass_json
 @dataclass
+class PublicInfo:
+
+    capacity: float = 0
+    farmers_count: float = 0
+    blocks_found: int = 0
+    fee: float = 0
+    minpay: float = 0
+
+
+@dataclass_json
+@dataclass
 class GlobalInfo:
 
     @dataclass
@@ -80,7 +91,6 @@ class PoolInfo:
     block_farmed_day: int = 0 # Total block farmed by the pool in 24 hour.
     block_farmed_month: int = 0 # Total block farmed by the pool in 30 days.
     coin_per_tib: float = 0 # Estimate amount of XCH earned per TiB.
-    pool_netspace: float = 0  # Pool's current netspace.
     total_farmed_blocks: List[TotalFarmedBlock] = field(default_factory=list)  # Total blocks found per day.
     pool_netspaces: List[Netspace] = field(default_factory=list)  # List of netspace over the past 30 days.
     farmed_blocks: List[FarmedBlock] = field(default_factory=list)  # List of recently farmed blocks.
@@ -224,5 +234,6 @@ def name_to_cls():
         "GlobalInfo": GlobalInfo,
         "PoolInfo": PoolInfo,
         "Leaderboard": Leaderboard,
-        "Netspace": PoolInfo.Netspace
+        "Netspace": PoolInfo.Netspace,
+        "PublicInfo": PublicInfo
     }

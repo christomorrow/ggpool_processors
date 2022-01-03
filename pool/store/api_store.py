@@ -3,7 +3,7 @@ import aiomysql
 import gzip
 from aiocache import cached, Cache
 
-from ..api_protocol import FarmerInfo, GlobalInfo
+from ..api_protocol import FarmerInfo, GlobalInfo, PublicInfo
 from .pool_store import PoolStore
 from .. import api_protocol
 from ..util import datetime_format_iso
@@ -12,10 +12,17 @@ from ..record import FarmerLoginRecord
 
 class ApiStore(PoolStore):
 
+    @cached(ttl=300, cache=Cache.MEMORY)
+    async def get_public_info(self) -> Any:
+        async with self.pool() as (connection, cursor):
+            await cursor.execute("SELECT value FROM pool_data WHERE name='PublicInfo'")
+            row = await cursor.fetchone()
+            return PublicInfo.from_json(row[0])
+
     @cached(ttl=120, cache=Cache.MEMORY)
     async def get_global_info(self) -> Any:
         async with self.pool() as (connection, cursor):
-            await cursor.execute("SELECT value, type FROM pool_data WHERE name='GlobalInfo'")
+            await cursor.execute("SELECT value FROM pool_data WHERE name='GlobalInfo'")
             row = await cursor.fetchone()
             info = GlobalInfo.from_json(row[0])
 
@@ -24,7 +31,6 @@ class ApiStore(PoolStore):
             for row in rows:
               info.notices.append(GlobalInfo.Notice(*row))
             return info
-
 
     @cached(ttl=120, cache=Cache.MEMORY)
     async def get_pool_data(self, name: str) -> Any:
