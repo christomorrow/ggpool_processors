@@ -56,7 +56,6 @@ class PoolServiceTest(IsolatedAsyncioTestCase):
         dt = datetime.datetime.utcfromtimestamp(a_day_ago)
         date_iso = datetime_format_iso(dt)
         self.assertFalse(pool_service.within_24_hour(date_iso))
-
         a_day_ago += 1
         dt = datetime.datetime.utcfromtimestamp(a_day_ago)
         date_iso = datetime_format_iso(dt)
@@ -66,12 +65,26 @@ class PoolServiceTest(IsolatedAsyncioTestCase):
         db_from_unixtime = datetime_format_iso("2021-12-25 00:11:15") # 1640391075
         dt = datetime.datetime.utcfromtimestamp(1640391075)
         date_iso = datetime_format_iso(dt)
-        print(date_iso)
-        print(db_from_unixtime)
         self.assertEqual(date_iso, db_from_unixtime)
 
+    def test_within_minute(self):
+        a_minute_ago = int(time.time()) - 60
+        dt = datetime.datetime.utcfromtimestamp(a_minute_ago)
+        date_iso = datetime_format_iso(dt)
+        self.assertTrue(pool_service.within_minute(date_iso, 1))
+        a_minute_ago -= 1
+        dt = datetime.datetime.utcfromtimestamp(a_minute_ago)
+        date_iso = datetime_format_iso(dt)
+        self.assertFalse(pool_service.within_minute(date_iso, 1))
 
-
+    def test_is_new_time_bucket(self):
+        dt = datetime.datetime.utcfromtimestamp(time.time())
+        date_iso = datetime_format_iso(dt)
+        self.assertFalse(pool_service.is_new_time_bucket(date_iso, 10))
+        minute_ago = int(time.time()) - (10 * 60)
+        dt = datetime.datetime.utcfromtimestamp(minute_ago)
+        date_iso = datetime_format_iso(dt)
+        self.assertTrue(pool_service.is_new_time_bucket(date_iso, 10))
 
 
 if __name__ == "__main__":

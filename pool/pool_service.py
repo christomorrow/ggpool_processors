@@ -19,6 +19,7 @@ import statistics
 import json
 import pprint
 from dateutil import parser as dateutil_parser
+import math
 
 from chia.util.hash import std_hash
 from chia.consensus.default_constants import DEFAULT_CONSTANTS
@@ -300,12 +301,10 @@ class PoolService(pool.Pool):
                 harvester.plot_size = calculate_farmer_netspace(total_point, time_period_secs)
                 harvester.last_seen = harvester.partials[-1].date
 
-            if not harvester.plot_sizes or not within_minute(harvester.plot_sizes[-1].date, 10):
-                average = statistics.mean(
-                    [p.size for p in harvester.plot_sizes]) if harvester.plot_sizes else harvester.plot_size
-                average = round(average, 3)
+            # If last estimated plot size is passed 10 minutes, create one.
+            if not harvester.plot_sizes or is_new_time_bucket(harvester.plot_sizes[-1].date, 10):
                 harvester.plot_sizes.append(
-                    FarmerInfo.Harvester.PlotSize(datetime_utcnow_iso(), harvester.plot_size, average))
+                    FarmerInfo.Harvester.PlotSize(datetime_utcnow_iso(), harvester.plot_size))
             harvester.plot_sizes = [p for p in harvester.plot_sizes if within_24_hour(p.date)]
 
             harvester.valid_partial = sum(1 for p in harvester.partials if p.valid != -1)
@@ -363,6 +362,15 @@ def within_minute(past_date_str, minutes):
         return False
     difference = datetime_utcnow() - dateutil_parser.parse(past_date_str)
     return difference.total_seconds() / 60 <= minutes
+
+
+def is_new_time_bucket(past_date_str, minutes):
+    if not past_date_str:
+        return False
+    now_bucket = math.floor((datetime_utcnow().timestamp() / 60) / minutes)
+    date = dateutil_parser.parse(past_date_str)
+    date_bucket = math.floor((date.timestamp() / 60) / minutes)
+    return now_bucket != date_bucket
 
 
 def within_day(past_date_str, days):

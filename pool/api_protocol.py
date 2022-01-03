@@ -154,7 +154,6 @@ class FarmerInfo:
             """Estimated farmer farm size."""
             date: str  # Datetime of plot size estimation.
             size: float  #  Plot size (TiB)
-            average: float  # Average plot size (TiB/PiB)
 
         @dataclass
         class Partial:

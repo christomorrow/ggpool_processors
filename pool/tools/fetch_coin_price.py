@@ -37,6 +37,8 @@ async def get():
       'X-CMC_PRO_API_KEY': '9fa5a181-59db-4a40-9e72-73d09d9fe9ae',
     }
     data = await get_request(url, params, headers)
-    if data:
-        return data["data"]
-    return None
+    coin_data = data.get("data")
+    if not coin_data or "XCH" not in coin_data or "BTC" not in coin_data:
+        logging.error("Unexpected coinmakretcap coin price response: %s", coin_data)
+        return None
+    return coin_data
