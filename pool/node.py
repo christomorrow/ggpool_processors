@@ -283,10 +283,10 @@ class Node:
             if farmer_record is None:
                 launcher_coin: Optional[CoinRecord] = await self.get_coin_record_by_name(launcher_id)
                 if launcher_coin is None:
-                    log.warning(f"Can not find genesis coin {launcher_id}")
+                    logging.warning(f"Can not find genesis coin {launcher_id}")
                     return None
                 if not launcher_coin.spent:
-                    log.warning(f"Genesis coin {launcher_id} not spent")
+                    logging.warning(f"Genesis coin {launcher_id} not spent")
                     return None
 
                 last_spend: Optional[CoinSpend] = await self.get_coin_spend(launcher_coin)
@@ -325,7 +325,7 @@ class Node:
                         next_coin_record.coin.puzzle_hash,
                         genesis_challenge,
                     ):
-                        log.warning(f"Invalid singleton puzzle_hash for {launcher_id}")
+                        logging.warning(f"Invalid singleton puzzle_hash for {launcher_id}")
                         return None
                     break
 
@@ -395,14 +395,14 @@ class Node:
             farmer_record.launcher_id, farmer_record, 0, genesis_challenge
         )
         if singleton_state_tuple is None:
-            log.info(f"Invalid singleton {farmer_record.launcher_id}.")
+            logging.info(f"Invalid singleton {farmer_record.launcher_id}.")
             return None
         last_spend, last_state, last_state_2 = singleton_state_tuple
         # Here the buried state is equivalent to the latest state, because we use 0 as the security_threshold
         assert last_state == last_state_2
 
         if last_state.state == PoolSingletonState.SELF_POOLING:
-            log.info(f"Don't try to absorb from former farmer {farmer_record.launcher_id}.")
+            logging.info(f"Don't try to absorb from former farmer {farmer_record.launcher_id}.")
             return None
 
         launcher_coin_record: Optional[CoinRecord] = await self.get_coin_record_by_name(

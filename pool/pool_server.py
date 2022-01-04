@@ -44,6 +44,7 @@ from chia.util.default_root import DEFAULT_ROOT_PATH
 from chia.util.config import load_config
 from chia.consensus.pot_iterations import calculate_iterations_quality
 from chia.util.bech32m import decode_puzzle_hash
+from chia.util.lru_cache import LRUCache
 
 from . import node, util  # For mocking.
 from .record import FarmerRecord, TestResultRecord
@@ -76,48 +77,50 @@ class PoolServer(Pool):
         # Only allow PUT /farmer per launcher_id every n seconds to prevent difficulty change attacks.
         self.farmer_update_blocked: set = set()
         self.farmer_update_cooldown_seconds: int = 600
+        # The highest number of farmers we expect to hit our server.
+        self.recent_proof_added: LRUCache = LRUCache(60000)
 
     async def start(self):
-      await super().start()
-      self.node = Node(self.blockchain_config, self.pool_config, self.constants, self.store, self.args)
-      await self.node.start()
-      if self.args.mode == 'sim':
-          self.setup_mock()
+        await super().start()
+        self.node = Node(self.blockchain_config, self.pool_config, self.constants, self.store, self.args)
+        await self.node.start()
+        if self.args.mode == 'sim':
+            self.setup_mock()
 
-      self.host = self.pool_config["server"]["server_host"]
-      self.port = int(self.pool_config["server"]["server_port"])
-      self.region = self.pool_config["region"].rstrip(string.digits)  # Strip ending integer (e.g. us1).
+        self.host = self.pool_config["server"]["server_host"]
+        self.port = int(self.pool_config["server"]["server_port"])
+        self.region = self.pool_config["region"].rstrip(string.digits)  # Strip ending integer (e.g. us1).
 
-      # We target these many partials for this number of seconds. We adjust after receiving this many partials.
+        # We target these many partials for this number of seconds. We adjust after receiving this many partials.
 
-      # We need to check for slow farmers. If farmers cannot submit proofs in time, they won't be able to win
-      # any rewards either. This number can be tweaked to be more or less strict. More strict ensures everyone
-      # gets high rewards, but it might cause some of the slower farmers to not be able to participate in the pool.
-      self.partial_time_limit: int = self.pool_config["partial_time_limit"]
+        # We need to check for slow farmers. If farmers cannot submit proofs in time, they won't be able to win
+        # any rewards either. This number can be tweaked to be more or less strict. More strict ensures everyone
+        # gets high rewards, but it might cause some of the slower farmers to not be able to participate in the pool.
+        self.partial_time_limit: int = self.pool_config["partial_time_limit"]
 
-      self.default_difficulty: uint64 = uint64(self.pool_config["default_difficulty"])
-      # TODO(pool): potentially tweak these numbers for security and performance
-      self.min_difficulty = uint64(self.pool_config["min_difficulty"])  # 10 difficulty is about 1 proof a day per plot
+        self.default_difficulty: uint64 = uint64(self.pool_config["default_difficulty"])
+        # TODO(pool): potentially tweak these numbers for security and performance
+        self.min_difficulty = uint64(self.pool_config["min_difficulty"])  # 10 difficulty is about 1 proof a day per plot
 
-      self.info_default_res = self.pool_config["pool_info"]["default_res"]
-      self.info_name = self.pool_config["pool_info"]["name"]
-      self.info_logo_url = self.pool_config["pool_info"]["logo_url"]
-      self.info_description = self.pool_config["pool_info"]["description"]
-      self.welcome_message = self.pool_config["welcome_message"]
-      self.pool_fee = str(self.pool_config["pool_fee"])
-      # The time in minutes for an authentication token to be valid. See "Farmer authentication" in SPECIFICATION.md
-      self.authentication_token_timeout: uint8 = self.pool_config["authentication_token_timeout"]
+        self.info_default_res = self.pool_config["pool_info"]["default_res"]
+        self.info_name = self.pool_config["pool_info"]["name"]
+        self.info_logo_url = self.pool_config["pool_info"]["logo_url"]
+        self.info_description = self.pool_config["pool_info"]["description"]
+        self.welcome_message = self.pool_config["welcome_message"]
+        self.pool_fee = str(self.pool_config["pool_fee"])
+        # The time in minutes for an authentication token to be valid. See "Farmer authentication" in SPECIFICATION.md
+        self.authentication_token_timeout: uint8 = self.pool_config["authentication_token_timeout"]
 
-      # Using wallet 3844841818 for staging.
-      # This is where the block rewards will get paid out to. The pool needs to support this
-      # address forever, since the farmers will encode it into their singleton on the blockchain.
-      self.default_target_puzzle_hash: bytes32 = bytes32(decode_puzzle_hash(self.pool_config["default_target_address"]))
+        # Using wallet 3844841818 for staging.
+        # This is where the block rewards will get paid out to. The pool needs to support this
+        # address forever, since the farmers will encode it into their singleton on the blockchain.
+        self.default_target_puzzle_hash: bytes32 = bytes32(decode_puzzle_hash(self.pool_config["default_target_address"]))
 
-      self.pending_point_partials = asyncio.Queue()
-      self.add_task(self.put_pending_point_partials_loop)
+        self.pending_point_partials = asyncio.Queue()
+        self.add_task(self.put_pending_point_partials_loop)
 
-      await self.test.passed()
-      logging.info("Pool Server started with mode=%s", self.args.mode)
+        await self.test.passed()
+        logging.info("Pool Server started with mode=%s", self.args.mode)
 
     def setup_mock(self):
         # TODO: move to rpc_pool?
@@ -403,6 +406,12 @@ class PoolServer(Pool):
             await self.test.failed("authentication_token_error")
             return authentication_token_error
 
+        if self.recent_proof_added.get(partial.payload.proof_of_space.get_hash()):
+            return error_response(
+                PoolErrorCode.REQUEST_FAILED,
+                f"Double signage point submitted for proof: {partial.payload.proof_of_space.get_hash()}",
+            )
+
         farmer_record: Optional[FarmerRecord] = await self.store.get_farmer_record(
             partial.payload.launcher_id)
         if farmer_record is None:
@@ -672,6 +681,7 @@ class PoolServer(Pool):
             logging.warning(error_msg)
             return error_dict(PoolErrorCode.PROOF_NOT_GOOD_ENOUGH, error_msg)
 
+        self.recent_proof_added.put(partial.payload.proof_of_space.get_hash(), uint64(1))
         await self.pending_point_partials.put((partial, current_difficulty))
         await self.test.passed()
         return PostPartialResponse(farmer_record.difficulty).to_json_dict()
