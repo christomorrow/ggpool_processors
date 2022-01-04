@@ -235,7 +235,8 @@ class PoolService(pool.Pool):
         public_info = PublicInfo()
         public_info.capacity = sum(pool_info.pool_netspaces[-1].size.values())
         public_info.farmers_count = pool_info.farmer_online
-        public_info.blocks_found = pool_info.block_farmed_month
+        public_info.blocks_found = [
+            PublicInfo.Block(b.block, b.date) for b in pool_info.farmed_blocks[-10:]]
         public_info.fee = 0
         public_info.minpay = self.pool_config["payout_threshold"]
         await self.store.update_pool_data("PublicInfo", public_info)

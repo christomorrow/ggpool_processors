@@ -26,9 +26,14 @@ class BaseData:
 @dataclass
 class PublicInfo:
 
+    @dataclass
+    class Block:
+        height: int
+        timestamp: str
+
     capacity: float = 0
     farmers_count: float = 0
-    blocks_found: int = 0
+    blocks_found: List[Block] = field(default_factory=list)
     fee: float = 0
     minpay: float = 0
 
@@ -78,7 +83,7 @@ class PoolInfo:
     @dataclass
     class FarmedBlock:
         """Used for list of recently farmed block."""
-        block: str = "" # Block number.
+        block: int = "" # Block number.
         coin_hash: str = ""  # Coin hash ID.
         farmer_id: str = ""  # Or farmer launcher_id that found the block.
         luck: str = ""  # How lucky is this farmer (very unlucky, unlucky, average, lucky, very lucky)
