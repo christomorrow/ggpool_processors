@@ -100,17 +100,17 @@ class RewardProcessor(pool.Pool):
                 coin_collected = 0
 
                 start_time = self.stat.start_time()
-                scan_phs: List[bytes32] = list(self.scan_p2_singleton_puzzle_hashes)
                 peak_height = await self.node.get_peak_height()
 
                 # Only get puzzle hashes with a minimum number of confirmations to avoid reorg issues.
                 coin_records: List[CoinRecord] = await self.node.get_coin_records_by_puzzle_hashes(
-                    scan_phs,
+                    self.scan_p2_singleton_puzzle_hashes,
                     include_spent_coins=False,
                     start_height=self.scan_start_height,
                 )
                 logging.info(
-                    f"Scanning for block rewards from {self.scan_start_height} to {peak_height}. "
+                    f"Scanning {len(self.scan_p2_singleton_puzzle_hashes)} farmers for block rewards "
+                    f"from {self.scan_start_height} to {peak_height}. "
                     f"Found: {len(coin_records)}"
                 )
                 ph_to_amounts: Dict[bytes32, int] = {}

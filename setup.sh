@@ -60,6 +60,7 @@ function blockchain {
     chmod +x ./scripts/install_chia-blockchain.sh
     ./scripts/install_chia-blockchain.sh "$release"
     sudo scp -r -i ~/.ssh/id_rsa ubuntu@"$NODE_DB_HOST":~/.chia/mainnet/config/ssl ~/.chia/mainnet/config/
+    sudo chown -R ubuntu:ubuntu ~/.chia/mainnet/config/ssl
 }
 
 function ggpool {

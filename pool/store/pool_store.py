@@ -90,7 +90,7 @@ class PoolStore(MysqlStore):
                 "UPDATE farmers SET "
                 "authentication_public_key=%s, "
                 "payout_instructions=%s, "
-                "region=%s,"
+                "region=%s "
                 "WHERE launcher_id=%s",
                 (
                     bytes(farmer_record.authentication_public_key).hex(),

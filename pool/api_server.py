@@ -111,6 +111,8 @@ class ApiServer:
         Contains all farmer specific data.  Displayed on the user page.
         """
         launcher_id: str = request.rel_url.query["launcher_id"]
+        if launcher_id.startswith("0x"):
+            launcher_id = launcher_id[2:]
         farmer: FarmerInfo = await self.store.get_farmer_data(launcher_id)
         if not farmer:
             return error_response(ResponseErrorCode.FARMER_NOT_KNOWN, "Unknown farmer.")

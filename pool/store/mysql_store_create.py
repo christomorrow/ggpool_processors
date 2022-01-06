@@ -99,7 +99,7 @@ async def create_table(loop, clear_table, db_name):
             # This is the first address that the 7/8 rewards get paid out to in the blockchain,
             # if this proof wins. This value can be derived from the launcher_id, and must be
             # valid for all partials.
-            "proof_of_space_hash text,"
+            "proof_of_space_hash VARCHAR(100),"
             "end_of_sub_slot tinyint,"  # Bool, the sp_hash encodes the challenge_hash of the sub slot.
             "points_received bigint DEFAULT 0,"  # Total current points received base on submitted
             # partials (sum from x time frame).
@@ -108,7 +108,7 @@ async def create_table(loop, clear_table, db_name):
             ")"
         )
         await cursor.execute("ALTER TABLE partials ADD INDEX (launcher_id)")
-        await cursor.execute("ALTER TABLE partials ADD UNIQUE INDEX (sp_hash)")
+        await cursor.execute("ALTER TABLE partials ADD UNIQUE INDEX (proof_of_space_hash)")
 
         #  Coin we collect from farmer block wins.  All should be exactly 1.75XCH.
         await cursor.execute(

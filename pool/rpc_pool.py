@@ -46,7 +46,7 @@ class RpcPool:
     async def add_client_loop(self):
         """Periodically check if new client is available and remove dead client."""
         exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=60)
-        log_watch = StopWatch(mins=2)
+        log_watch = StopWatch(mins=5)
         while not await exit_watcher.is_set():
             try:
                 if log_watch.expired():

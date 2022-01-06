@@ -586,7 +586,7 @@ class PoolServer(Pool):
 
         async def update_farmer_later():
             await asyncio.sleep(self.farmer_update_cooldown_seconds)
-            await self.store.update_farmer_sub_record(FarmerRecord.from_json_dict(farmer_dict), metadata)
+            await self.store.update_farmer_sub_record(FarmerRecord.from_json_dict(farmer_dict))
             self.farmer_update_blocked.remove(launcher_id)
             logging.debug(f"Updated farmer: {response_dict}")
 

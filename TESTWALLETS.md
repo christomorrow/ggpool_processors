@@ -7,6 +7,18 @@ chia configure -t true
 npm run electron &
 ```
 
+### FARMER CLI
+```
+chia start farmer
+chia farm summary
+chia plots add -d /mnt/hgfs/plots
+
+# Start GUI with testnet
+cd /lib/chia-blockchain
+export CHIA_ROOT=~/.chia/testnet7
+./chia-blockchain
+```
+
 ### NODE LIGHTSAIL STARTUP
 ```
 cd /home/ubuntu/chia_pool/chia-blockchain
@@ -134,6 +146,8 @@ A: Difficulty is adjusted automatically based on how many partials your pool has
 ### PLOTS NOT SHOWING VMWARE
 ```
 sudo vmhgfs-fuse .host:/ /mnt/hgfs/ -o allow_other -o uid=1000
+
+/mnt/hgfs/plots
 ```
 
 ### DATABASE
