@@ -288,7 +288,7 @@ class PoolStore(MysqlStore):
           ))
         async with self.pool() as (connection, cursor):
             await cursor.executemany(
-                "INSERT into partials (timestamp_epoc, launcher_id, sp_hash, "
+                "INSERT IGNORE into partials (timestamp_epoc, launcher_id, sp_hash, "
                 "pool_contract_puzzle_hash, proof_of_space_hash, end_of_sub_slot, "
                 "points_received, harvester_id) "
                 "VALUES (UNIX_TIMESTAMP(), %s,%s,%s,%s,%s,%s,%s)", data)
