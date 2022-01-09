@@ -3,7 +3,7 @@ import aiomysql
 import gzip
 from aiocache import cached, Cache
 
-from ..api_protocol import FarmerInfo, GlobalInfo, PublicInfo
+from ..api_protocol import FarmerInfo, GlobalInfo, PublicInfo, AccountInfo
 from .pool_store import PoolStore
 from .. import api_protocol
 from ..util import datetime_format_iso
@@ -75,3 +75,19 @@ class ApiStore(PoolStore):
             if row:
                 return FarmerLoginRecord(row[0])
             return None
+
+    @cached(ttl=60, cache=Cache.MEMORY)
+    async def get_account_info(self, launcher_id: str) -> AccountInfo:
+        async with self.pool(aiomysql.DictCursor) as (connection, cursor):
+            """
+            await cursor.execute(
+                "SELECT email, created_on, settings FROM accounts WHERE launcher_id=%s", launcher_id)
+            row = await cursor.fetchone()
+            if row:
+                return AccountInfo(row[0])
+            """
+            a = AccountInfo()
+            a.name = "Bob Sagat"
+            a.launcher_id = launcher_id
+            a.email = ""
+            return a

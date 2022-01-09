@@ -1,16 +1,12 @@
-import ssl
-import aiohttp
-import traceback
-import logging
-import time
-import json
-from enum import Enum
-import dataclasses
-from typing import Callable, Optional, Any
-from aiohttp import web
-import datetime
-import gzip
 from dataclasses import dataclass
+from datetime import datetime
+from enum import Enum
+import gzip
+import ssl
+from typing import Optional, Any
+
+from aiohttp import web
+from aiohttp_session import get_session
 from dataclasses_json import dataclass_json
 
 
@@ -48,29 +44,6 @@ def obj_to_compressed_response(o: Any) -> web.Response:
                         headers={"Content-Encoding": "gzip"})
 
 
-def wrap_http_handler(f, allow_cors=False) -> Callable:
-    async def inner(request) -> aiohttp.web.Response:
-        try:
-            res_object = await f(request)
-            if res_object is None:
-                res_object = {}
-        except web.HTTPRedirection as e:
-            raise e
-        except Exception as e:
-            tb = traceback.format_exc()
-            logging.error(f"Error while handling message: {tb}")
-            # TODO: Don't send internal error message.
-            if len(e.args) > 0:
-                res_object = error_response(ResponseErrorCode.SERVER_EXCEPTION, f"{e.args[0]}")
-            else:
-                res_object = error_response(ResponseErrorCode.SERVER_EXCEPTION, f"{e}")
-        if allow_cors:
-            return add_cors_header(res_object)
-        else:
-            return res_object
-    return inner
-
-
 def get_ssl_context(config):
     if config["api_server"]["server_use_ssl"] is False:
         return None
@@ -87,3 +60,21 @@ def add_cors_header(response: web.Response) -> web.Response:
 def error_response(code: ResponseErrorCode, message: str):
     error: ErrorResponse = ErrorResponse(code.value, message)
     return obj_to_response(error)
+
+
+async def get_authorized_launcher_id(request: web.Request) -> Optional[str]:
+    session = await get_session(request)
+    expiration = session.get("expiration")
+
+    # If the "expiration" key is not there then this request is not authenticated.
+    # We always set the key in our login APIs. If our `session_middleware` invalidates
+    # this session, the key will no longer be there.
+    if not expiration:
+        return None
+
+    test_id = "b1b1e981da9c962d0a901461fa74391e5bca6824405acb7a75232d04b043a14b"
+    now = datetime.now().timestamp()
+    if now < expiration and session.get("launcher_id") == test_id:
+        return test_id
+    #if now < expiration:
+    #    return session.get("launcher_id")

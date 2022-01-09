@@ -431,10 +431,10 @@ class PoolServer(Pool):
         return obj_to_response(post_partial_response)
 
     @Limit(max_calls=500)
-    async def get_login(self, request_obj) -> web.Response:
+    async def login(self, request_obj) -> web.Response:
         """Redirect farmer to frontend server to private farmer page."""
         raise web.HTTPFound(
-            "https://ggpool.org/api/login?" + urllib.parse.urlencode(request_obj.rel_url.query))
+            "https://ggpool.org/api/redirect_login?" + urllib.parse.urlencode(request_obj.rel_url.query))
 
     async def add_farmer(self, request: PostFarmerRequest, metadata: RequestMetadata) -> Dict:
         farmer_record: Optional[FarmerRecord] = await self.store.get_farmer_record(request.payload.launcher_id)
@@ -711,7 +711,7 @@ async def start_pool_server():
             web.post("/farmer", wrap_http_handler(pool_server.post_farmer, True)),
             web.put("/farmer", wrap_http_handler(pool_server.put_farmer, True)),
             web.post("/partial", wrap_http_handler(pool_server.post_partial, True)),
-            web.get("/login", wrap_http_handler(pool_server.get_login, True)),
+            web.get("/login", wrap_http_handler(pool_server.login, True)),
         ]
     )
     web_runner = aiohttp.web.AppRunner(app, access_log=None)

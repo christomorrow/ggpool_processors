@@ -118,6 +118,17 @@ class Leaderboard:
 
 @dataclass_json
 @dataclass
+class AccountInfo:
+    """Private account data."""
+    launcher_id: str = ""
+    name: str = ""
+    email: str = ""
+    created_on: str = ""
+    settings: dict = field(default_factory=dict)
+
+
+@dataclass_json
+@dataclass
 class FarmerInfo:
     """A snapshot of the farmer's info."""
 
