@@ -1,14 +1,7 @@
 import ssl
-import aiohttp
-import traceback
-import logging
-import time
-import json
 from enum import Enum
-import dataclasses
-from typing import Callable, Optional, Any
+from typing import Optional, Any
 from aiohttp import web
-import datetime
 import gzip
 from dataclasses import dataclass
 from dataclasses_json import dataclass_json
@@ -46,29 +39,6 @@ def obj_to_compressed_response(o: Any) -> web.Response:
     json_str = gzip.compress(o.to_json().encode("utf-8"), compresslevel=5)
     return web.Response(body=json_str, content_type="application/json",
                         headers={"Content-Encoding": "gzip"})
-
-
-def wrap_http_handler(f, allow_cors=False) -> Callable:
-    async def inner(request) -> aiohttp.web.Response:
-        try:
-            res_object = await f(request)
-            if res_object is None:
-                res_object = {}
-        except web.HTTPRedirection as e:
-            raise e
-        except Exception as e:
-            tb = traceback.format_exc()
-            logging.error(f"Error while handling message: {tb}")
-            # TODO: Don't send internal error message.
-            if len(e.args) > 0:
-                res_object = error_response(ResponseErrorCode.SERVER_EXCEPTION, f"{e.args[0]}")
-            else:
-                res_object = error_response(ResponseErrorCode.SERVER_EXCEPTION, f"{e}")
-        if allow_cors:
-            return add_cors_header(res_object)
-        else:
-            return res_object
-    return inner
 
 
 def get_ssl_context(config):

@@ -8,27 +8,31 @@ http://127.0.0.1:8080/api/global_info
 http://127.0.0.1:8080/api/login
 """
 
+import argparse
 import asyncio
+from datetime import datetime, timedelta
 import logging
 import os
 from typing import Dict
 import yaml
-import argparse
 import aiohttp
 from aiohttp import web
+from aiohttp_session import get_session, setup
+from aiohttp_session.cookie_storage import EncryptedCookieStorage
 
 from chia.protocols.pool_protocol import AuthenticationPayload
 from chia.util.byte_types import hexstr_to_bytes
-from chia.util.ints import uint8, uint64, uint32
+from chia.util.ints import uint8, uint64
 from chia.types.blockchain_format.sized_bytes import bytes32
 from blspy import AugSchemeMPL, G2Element
 from chia.util.bech32m import decode_puzzle_hash
 from chia.util.hash import std_hash
 
 from .api_protocol import GlobalInfo, PoolInfo, Leaderboard, FarmerInfo, PublicInfo
+from .middleware import error_handler_middleware, session_middleware, cors_middleware
 from .store.api_store import ApiStore
 from .api_util import (
-    wrap_http_handler, get_ssl_context, ResponseErrorCode, error_response,
+    get_ssl_context, ResponseErrorCode, error_response,
     obj_to_compressed_response)
 from .util import ExitSignal, StopWatch, check_authentication_token
 from .tools import loki_logger
@@ -118,8 +122,8 @@ class ApiServer:
             return error_response(ResponseErrorCode.FARMER_NOT_KNOWN, "Unknown farmer.")
         return obj_to_compressed_response(farmer)
 
-    async def get_login(self, request) -> web.Response:
-        """This allows the user to log in to a web interface."""
+    async def redirect_login(self, request) -> web.Response:
+        """Login as temporary session by checking the farmer's token signature."""
         launcher_id: bytes32 = hexstr_to_bytes(request.rel_url.query["launcher_id"])
         authentication_token: uint64 = uint64(request.rel_url.query["authentication_token"])
         authentication_token_error = check_authentication_token(
@@ -144,11 +148,30 @@ class ApiServer:
                 f"Failed to verify signature {signature} for launcher_id {launcher_id.hex()}.")
         logging.debug(f"Login successful for launcher_id: {launcher_id.hex()}")
 
-        # TODO: Change this to whatever we need for frontend authentication flow.
-        response = {}
-        if farmer_record is not None:
-            response["farmer_record"] = farmer_record
-        return obj_to_compressed_response(response)
+        #launcher_id = "david"
+        expiration = datetime.now() + timedelta(seconds=10)
+        session = await get_session(request)
+
+        # You must set a value into the session object in order for the session
+        # to persist into subsequent requests. Omitting this step will mean that
+        # the browser client will not receive a session cookie.
+        session["launcher_id"] = launcher_id
+        session["expiration"] = expiration.timestamp()
+
+        raise web.HTTPFound(f"https://localhost:4200/farmer/private/{launcher_id}")
+
+    async def login(self, request) -> web.Response:
+        """Login using email/password when the farmer already has a registered account with us."""
+        return web.Response(text="Not implemented")
+
+    async def logout(self, request) -> web.Response:
+        """This allows the user to log out of their web session."""
+        session = await get_session(request)
+        session.invalidate()
+        raise web.HTTPFound("http://localhost:4200")
+
+    async def register(self, request) -> web.Response:
+        return web.Response(text="Not implemented")
 
 
 async def start():
@@ -159,14 +182,22 @@ async def start():
     allow_cors = True  # TODO: Disable CORS.
     # allow_cors = api_server.args.mode != "prod"
     app = web.Application()
+    setup(app, EncryptedCookieStorage(b"TODO FIXME I'm insecure 32-chars"))
+    if allow_cors:
+        app.middlewares.append(cors_middleware)
+    app.middlewares.append(session_middleware)
+    app.middlewares.append(error_handler_middleware)
     app.add_routes(
         [
-            web.get("/api/public_info", wrap_http_handler(api_server.get_public_info, allow_cors)),
-            web.get("/api/global_info", wrap_http_handler(api_server.get_global_info, allow_cors)),
-            web.get("/api/pool_info", wrap_http_handler(api_server.get_pool_info, allow_cors)),
-            web.get("/api/leaderboard", wrap_http_handler(api_server.get_leaderboard, allow_cors)),
-            web.get("/api/farmer_info", wrap_http_handler(api_server.get_farmer_info, allow_cors)),
-            web.get("/api/login", wrap_http_handler(api_server.get_login, allow_cors)),
+            web.get("/api/public_info", api_server.get_public_info),
+            web.get("/api/global_info", api_server.get_global_info),
+            web.get("/api/pool_info", api_server.get_pool_info),
+            web.get("/api/leaderboard", api_server.get_leaderboard),
+            web.get("/api/farmer_info", api_server.get_farmer_info),
+            web.get("/api/redirect_login", api_server.redirect_login),
+            #web.get("/api/login", api_server.login),
+            #web.get("/api/logout", api_server.logout),
+            #web.get("/api/register", api_server.register),
         ]
     )
     app_runner = aiohttp.web.AppRunner(app, access_log=None)
