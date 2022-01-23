@@ -6,3 +6,6 @@ __pycache__
 build/
 dist
 ggpool_processors.egg-info/
+files
+tags
+cscope.out

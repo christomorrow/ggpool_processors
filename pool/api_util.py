@@ -1,9 +1,12 @@
-import ssl
-from enum import Enum
-from typing import Optional, Any
-from aiohttp import web
-import gzip
 from dataclasses import dataclass
+from datetime import datetime
+from enum import Enum
+import gzip
+import ssl
+from typing import Optional, Any
+
+from aiohttp import web
+from aiohttp_session import get_session
 from dataclasses_json import dataclass_json
 
 
@@ -57,3 +60,23 @@ def add_cors_header(response: web.Response) -> web.Response:
 def error_response(code: ResponseErrorCode, message: str):
     error: ErrorResponse = ErrorResponse(code.value, message)
     return obj_to_response(error)
+
+
+async def get_authorized_launcher_id(request: web.Request) -> Optional[str]:
+    session = await get_session(request)
+    expiration = session.get("expiration")
+
+    # If the "expiration" key is not there then this request is not authenticated.
+    # We always set the key in our login APIs. If our `session_middleware` invalidates
+    # this session, the key will no longer be there.
+    if not expiration:
+        print("No expiration")
+        return None
+
+    print("DAVID", expiration, session)
+    test_id = "b1b1e981da9c962d0a901461fa74391e5bca6824405acb7a75232d04b043a14b"
+    now = datetime.now().timestamp()
+    if now < expiration and session.get("launcher_id") == test_id:
+        return test_id
+    #if now < expiration:
+    #    return session.get("launcher_id")

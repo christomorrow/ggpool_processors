@@ -11,6 +11,7 @@ http://127.0.0.1:8080/api/login
 import argparse
 import asyncio
 from datetime import datetime, timedelta
+from http import HTTPStatus
 import logging
 import os
 from typing import Dict
@@ -32,7 +33,7 @@ from .api_protocol import GlobalInfo, PoolInfo, Leaderboard, FarmerInfo, PublicI
 from .middleware import error_handler_middleware, session_middleware, cors_middleware
 from .store.api_store import ApiStore
 from .api_util import (
-    get_ssl_context, ResponseErrorCode, error_response,
+    get_authorized_launcher_id, get_ssl_context, ResponseErrorCode, error_response,
     obj_to_compressed_response)
 from .util import ExitSignal, StopWatch, check_authentication_token
 from .tools import loki_logger
@@ -76,6 +77,14 @@ class ApiServer:
     async def stop(self):
         await self.store.close()
         logging.info("Server stopped.")
+
+    async def index(self, _) -> web.Response:
+        """Returns the index page.
+
+        This is meant mainly for testing sessions.
+        """
+        index_html = self.config["home_page"] + "/index.html"
+        return web.FileResponse(index_html)
 
     async def get_public_info(self, _) -> web.Response:
         """Returns PublicInfo json.
@@ -122,34 +131,45 @@ class ApiServer:
             return error_response(ResponseErrorCode.FARMER_NOT_KNOWN, "Unknown farmer.")
         return obj_to_compressed_response(farmer)
 
+    async def get_account_info(self, request: web.Request) -> web.Response:
+        """Return a logged in user's private account information."""
+        launcher_id: str = await get_authorized_launcher_id(request)
+        if launcher_id:
+            account_info = await self.store.get_account_info(launcher_id)
+            return obj_to_compressed_response(account_info)
+        return web.Response(status=HTTPStatus.NO_CONTENT)
+
     async def redirect_login(self, request) -> web.Response:
         """Login as temporary session by checking the farmer's token signature."""
-        launcher_id: bytes32 = hexstr_to_bytes(request.rel_url.query["launcher_id"])
+
+        launcher_id: str = request.query["launcher_id"]
+        launcher_id_bytes: bytes32 = hexstr_to_bytes(launcher_id)
+        """
         authentication_token: uint64 = uint64(request.rel_url.query["authentication_token"])
         authentication_token_error = check_authentication_token(
-            launcher_id, authentication_token, self.authentication_token_timeout
+            launcher_id_bytes, authentication_token, self.authentication_token_timeout
         )
         if authentication_token_error is not None:
             return authentication_token_error
 
-        farmer_record: Dict = await self.store.get_farmer_login_record(launcher_id)
+        farmer_record: Dict = await self.store.get_farmer_login_record(launcher_id_bytes)
         if farmer_record is None:
             return error_response(
-                ResponseErrorCode.FARMER_NOT_KNOWN, f"Farmer with launcher_id {launcher_id.hex()} unknown."
+                ResponseErrorCode.FARMER_NOT_KNOWN, f"Farmer with launcher_id {launcher_id_bytes.hex()} unknown."
             )
 
         signature: G2Element = G2Element.from_bytes(hexstr_to_bytes(request.rel_url.query["signature"]))
         message: bytes32 = std_hash(
-            AuthenticationPayload("get_login", launcher_id, self.default_target_puzzle_hash, authentication_token)
+            AuthenticationPayload("get_login", launcher_id_bytes, self.default_target_puzzle_hash, authentication_token)
         )
         if not AugSchemeMPL.verify(farmer_record.authentication_public_key, message, signature):
             return error_response(
                 ResponseErrorCode.REQUEST_FAILED,
-                f"Failed to verify signature {signature} for launcher_id {launcher_id.hex()}.")
-        logging.debug(f"Login successful for launcher_id: {launcher_id.hex()}")
+                f"Failed to verify signature {signature} for launcher_id {launcher_id_bytes.hex()}.")
+        logging.debug(f"Login successful for launcher_id_bytes: {launcher_id.hex()}")
+        """
 
-        #launcher_id = "david"
-        expiration = datetime.now() + timedelta(seconds=10)
+        expiration = datetime.now() + timedelta(minutes=10)
         session = await get_session(request)
 
         # You must set a value into the session object in order for the session
@@ -158,7 +178,8 @@ class ApiServer:
         session["launcher_id"] = launcher_id
         session["expiration"] = expiration.timestamp()
 
-        raise web.HTTPFound(f"https://localhost:4200/farmer/private/{launcher_id}")
+        #raise web.HTTPFound(f"http://localhost:8080/farmer/{launcher_id}")
+        raise web.HTTPFound(f"http://localhost:8080/")
 
     async def login(self, request) -> web.Response:
         """Login using email/password when the farmer already has a registered account with us."""
@@ -167,8 +188,9 @@ class ApiServer:
     async def logout(self, request) -> web.Response:
         """This allows the user to log out of their web session."""
         session = await get_session(request)
+        print("Logging out session", session)
         session.invalidate()
-        raise web.HTTPFound("http://localhost:4200")
+        raise web.HTTPFound("http://localhost:8080/")
 
     async def register(self, request) -> web.Response:
         return web.Response(text="Not implemented")
@@ -183,9 +205,9 @@ async def start():
     # allow_cors = api_server.args.mode != "prod"
     app = web.Application()
     setup(app, EncryptedCookieStorage(b"TODO FIXME I'm insecure 32-chars"))
+    app.middlewares.append(session_middleware)
     if allow_cors:
         app.middlewares.append(cors_middleware)
-    app.middlewares.append(session_middleware)
     app.middlewares.append(error_handler_middleware)
     app.add_routes(
         [
@@ -193,13 +215,17 @@ async def start():
             web.get("/api/global_info", api_server.get_global_info),
             web.get("/api/pool_info", api_server.get_pool_info),
             web.get("/api/leaderboard", api_server.get_leaderboard),
+            web.get("/api/account_info", api_server.get_account_info),
             web.get("/api/farmer_info", api_server.get_farmer_info),
             web.get("/api/redirect_login", api_server.redirect_login),
-            #web.get("/api/login", api_server.login),
-            #web.get("/api/logout", api_server.logout),
-            #web.get("/api/register", api_server.register),
+            web.post("/api/login", api_server.login),
+            web.post("/api/logout", api_server.logout),
+            web.post("/api/register", api_server.register),
         ]
     )
+    if api_server.args.mode == "test":
+          app.add_routes([web.get("/", api_server.index)])
+          app.router.add_static('/', api_server.config["home_page"])
     app_runner = aiohttp.web.AppRunner(app, access_log=None)
     await app_runner.setup()
     ssl_context = get_ssl_context(api_server.config)
