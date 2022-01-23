@@ -89,5 +89,5 @@ class ApiStore(PoolStore):
             a = AccountInfo()
             a.name = "Bob Sagat"
             a.launcher_id = launcher_id
-            a.email = "dtangster@yahoo.com"
+            a.email = ""
             return a

@@ -144,7 +144,7 @@ class ApiServer:
 
         launcher_id: str = request.query["launcher_id"]
         launcher_id_bytes: bytes32 = hexstr_to_bytes(launcher_id)
-        """
+
         authentication_token: uint64 = uint64(request.rel_url.query["authentication_token"])
         authentication_token_error = check_authentication_token(
             launcher_id_bytes, authentication_token, self.authentication_token_timeout
@@ -166,10 +166,8 @@ class ApiServer:
             return error_response(
                 ResponseErrorCode.REQUEST_FAILED,
                 f"Failed to verify signature {signature} for launcher_id {launcher_id_bytes.hex()}.")
-        logging.debug(f"Login successful for launcher_id_bytes: {launcher_id.hex()}")
-        """
 
-        expiration = datetime.now() + timedelta(minutes=10)
+        expiration = datetime.now() + timedelta(minutes=30)
         session = await get_session(request)
 
         # You must set a value into the session object in order for the session
@@ -178,8 +176,7 @@ class ApiServer:
         session["launcher_id"] = launcher_id
         session["expiration"] = expiration.timestamp()
 
-        #raise web.HTTPFound(f"http://localhost:8080/farmer/{launcher_id}")
-        raise web.HTTPFound(f"http://localhost:8080/")
+        raise web.HTTPFound(f"https://ggpool.org/farmer/{launcher_id}")
 
     async def login(self, request) -> web.Response:
         """Login using email/password when the farmer already has a registered account with us."""
@@ -188,9 +185,8 @@ class ApiServer:
     async def logout(self, request) -> web.Response:
         """This allows the user to log out of their web session."""
         session = await get_session(request)
-        print("Logging out session", session)
         session.invalidate()
-        raise web.HTTPFound("http://localhost:8080/")
+        return web.Response()
 
     async def register(self, request) -> web.Response:
         return web.Response(text="Not implemented")
