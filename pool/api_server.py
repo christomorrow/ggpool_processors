@@ -142,6 +142,7 @@ class ApiServer:
     async def redirect_login(self, request) -> web.Response:
         """Login as temporary session by checking the farmer's token signature."""
 
+        logging.info("Enter API /redirect_login")
         launcher_id: str = request.query["launcher_id"]
         launcher_id_bytes: bytes32 = hexstr_to_bytes(launcher_id)
 
@@ -150,10 +151,12 @@ class ApiServer:
             launcher_id_bytes, authentication_token, self.authentication_token_timeout
         )
         if authentication_token_error is not None:
+            logging.info("Return 1")
             return authentication_token_error
 
         farmer_record: Dict = await self.store.get_farmer_login_record(launcher_id_bytes)
         if farmer_record is None:
+            logging.info("Return 2")
             return error_response(
                 ResponseErrorCode.FARMER_NOT_KNOWN, f"Farmer with launcher_id {launcher_id_bytes.hex()} unknown."
             )
@@ -163,6 +166,7 @@ class ApiServer:
             AuthenticationPayload("get_login", launcher_id_bytes, self.default_target_puzzle_hash, authentication_token)
         )
         if not AugSchemeMPL.verify(farmer_record.authentication_public_key, message, signature):
+            logging.info("Return 3")
             return error_response(
                 ResponseErrorCode.REQUEST_FAILED,
                 f"Failed to verify signature {signature} for launcher_id {launcher_id_bytes.hex()}.")
@@ -176,6 +180,7 @@ class ApiServer:
         session["launcher_id"] = launcher_id
         session["expiration"] = expiration.timestamp()
 
+        logging.info("Redirecting to farmer page")
         raise web.HTTPFound(f"https://ggpool.org/farmer/{launcher_id}")
 
     async def login(self, request) -> web.Response:
