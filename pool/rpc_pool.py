@@ -9,7 +9,9 @@ from .util import create_task, ExitWatcher, StopWatch
 
 class RpcClient(ABC):
 
-    def __init__(self, ip_address):
+    def __init__(self, pool_config, store, ip_address):
+        self.pool_config = pool_config
+        self.store = store
         self.ip_address = ip_address
         self.connection_ok = False
 
@@ -23,11 +25,12 @@ class RpcPool:
 
     Use with statement to get the next available client in round-robin maner.
     """
-    def __init__(self, client_cls: Type[RpcClient], region: str, store, **client_kwargs):
+    def __init__(self, client_cls: Type[RpcClient], pool_config, store, **client_kwargs):
         self.client_cls = client_cls
         self.client_kwargs = client_kwargs
+        self.pool_config = pool_config
         self.store = store
-        self.region = region
+        self.region = pool_config["region"]
         self.clients = []
         self.client_index = 0
         self.exit_event = asyncio.Event()
@@ -35,7 +38,7 @@ class RpcPool:
         self.process_name = self.client_cls.process_name
 
     async def start(self):
-        self.add_client_loop_task = create_task(self.add_client_loop())
+        self.add_client_loop_task = create_task(self.add_client_loop)
 
     async def stop(self):
         self.exit_event.set()
@@ -69,7 +72,7 @@ class RpcPool:
                 new_clients = []
                 for ip_address in new_ips:
                     self.client_kwargs["ip_address"] = ip_address
-                    client_obj = self.client_cls(**self.client_kwargs)
+                    client_obj = self.client_cls(self.pool_config, self.store, **self.client_kwargs)
                     new_clients.append(client_obj)
 
                 if obsolete_clients:

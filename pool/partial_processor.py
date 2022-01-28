@@ -23,7 +23,6 @@ from chia.util.lru_cache import LRUCache
 from chia.pools.pool_puzzles import get_most_recent_singleton_coin_from_coin_spend
 from .difficulty_adjustment import get_new_difficulty
 
-from . import util, node  # For mocking.
 from .record import FarmerRecord, PendingPartialRecord
 from .util import error_dict, RequestMetadata, ExitWatcher, StopWatch
 from .live_test_case import LiveTest, LiveStat, Level
@@ -65,8 +64,6 @@ class PartialProcessor(pool.Pool):
         await super().start()
         self.node = Node(self.blockchain_config, self.pool_config, self.constants, self.store, self.args)
         await self.node.start()
-        if self.args.mode == 'sim':
-            self.setup_mock()
 
         # There is always a risk of a reorg, in which case we cannot reward farmers that submitted
         # partials in that reorg. That is why we have a time delay before changing any account points.
@@ -91,10 +88,6 @@ class PartialProcessor(pool.Pool):
 
         await self.test.passed()
         logging.info("Partial Processor started.")
-
-    def setup_mock(self):
-        mock.patch.object(node.Node, "get_recent_signage_point_or_eos",
-                          new=self.node.get_recent_signage_point_or_eos_mock).start()
 
     async def confirm_partials_loop(self):
         """
@@ -179,7 +172,8 @@ class PartialProcessor(pool.Pool):
         """Check the remaining verification for this partial and optionally update points."""
         try:
             start_time = self.stat.start_time()
-            response = await self.node.get_recent_signage_point_or_eos(
+            rpc = self.node.get_client()
+            response = await rpc.get_recent_signage_point_or_eos(
                 partial.sp_hash, partial.end_of_sub_slot)
             if response is None or response["reverted"]:
                 async with self.store.lock:
@@ -199,7 +193,7 @@ class PartialProcessor(pool.Pool):
             # Now we need to check to see that the singleton in the blockchain is still assigned to this pool
             singleton_state_tuple: Optional[
                 Tuple[CoinSpend, PoolState, bool]
-            ] = await self.node.get_and_validate_singleton_state(partial.launcher_id)
+            ] = await rpc.get_and_validate_singleton_state(partial.launcher_id)
 
             if singleton_state_tuple is None:
                 async with self.store.lock:

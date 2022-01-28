@@ -60,14 +60,6 @@ class CollectedCoinRecord(Streamable):
 
 @dataclass(frozen=True)
 @streamable
-class FarmerPointRecord(Streamable):
-    launcher_id: bytes32  # This uniquely identifies the singleton on the blockchain (ID for this farmer)
-    points: uint64
-    discount: str  # Float
-
-
-@dataclass(frozen=True)
-@streamable
 class FarmerXchRecord(Streamable):
     launcher_id: bytes32  # This uniquely identifies the singleton on the blockchain (ID for this farmer)
     xch: uint64
@@ -107,3 +99,12 @@ class TestCoinRecord(Streamable):
 class VmConfig:
     def __init__(self, role_states):
         self.role_states: OrderedDict = role_states
+
+
+@dataclass(frozen=True)
+@streamable
+class PendingPayoutRecord(Streamable):
+    id: uint64
+    launcher_id: bytes32
+    payout_instructions: bytes32
+    xch: uint64

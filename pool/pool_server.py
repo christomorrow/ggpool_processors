@@ -110,6 +110,8 @@ class PoolServer(Pool):
         self.pool_fee = str(self.pool_config["pool_fee"])
         # The time in minutes for an authentication token to be valid. See "Farmer authentication" in SPECIFICATION.md
         self.authentication_token_timeout: uint8 = self.pool_config["authentication_token_timeout"]
+        # This number should not be changed, since users will put this into their singletons
+        self.relative_lock_height = uint32(self.pool_config["relative_lock_height"])
 
         # Using wallet 3844841818 for staging.
         # This is where the block rewards will get paid out to. The pool needs to support this
@@ -123,10 +125,7 @@ class PoolServer(Pool):
         logging.info("Pool Server started with mode=%s", self.args.mode)
 
     def setup_mock(self):
-        # TODO: move to rpc_pool?
         mock.patch.object(util, "check_authentication_token", return_value=None).start()
-        mock.patch.object(node.Node, "get_recent_signage_point_or_eos",
-                          new=self.node.get_recent_signage_point_or_eos_mock).start()
 
     async def put_pending_point_partials_loop(self):
         """
@@ -188,7 +187,7 @@ class PoolServer(Pool):
             self.info_name,
             self.info_logo_url,
             uint64(self.min_difficulty),
-            uint32(self.node.relative_lock_height),
+            uint32(self.relative_lock_height),
             POOL_PROTOCOL_VERSION,
             self.pool_fee,
             self.info_description,
@@ -444,9 +443,10 @@ class PoolServer(Pool):
             return error_dict(PoolErrorCode.FARMER_ALREADY_KNOWN, error_msg)
 
         start_time = self.stat.start_time()
+        rpc = self.node.get_client()
         singleton_state_tuple: Optional[
             Tuple[CoinSpend, PoolState, bool]
-        ] = await self.node.get_and_validate_singleton_state(request.payload.launcher_id)
+        ] = await rpc.get_and_validate_singleton_state(request.payload.launcher_id)
         await self.stat.add('add_farmer.get_and_validate_singleton_state', start_time)
 
         if singleton_state_tuple is None:
@@ -478,7 +478,7 @@ class PoolServer(Pool):
             return error_dict(PoolErrorCode.INVALID_SIGNATURE, f"Invalid signature.")
 
         start_time = self.stat.start_time()
-        launcher_coin: Optional[CoinRecord] = await self.node.get_coin_record_by_name(
+        launcher_coin: Optional[CoinRecord] = await rpc.get_coin_record_by_name(
             request.payload.launcher_id)
         await self.stat.add('add_farmer.get_coin_record_by_name', start_time)
 
@@ -487,7 +487,7 @@ class PoolServer(Pool):
           return error_dict(PoolErrorCode.REQUEST_FAILED, f"Server internal error.")
 
         start_time = self.stat.start_time()
-        launcher_solution: Optional[CoinSpend] = await self.node.get_coin_spend(launcher_coin)
+        launcher_solution: Optional[CoinSpend] = await rpc.get_coin_spend(launcher_coin)
         await self.stat.add('add_farmer.get_coin_spend', start_time)
         delay_time, delay_puzzle_hash = get_delayed_puz_info_from_launcher_spend(launcher_solution)
 
@@ -534,9 +534,10 @@ class PoolServer(Pool):
             return error_dict(PoolErrorCode.FARMER_NOT_KNOWN, error_msg)
 
         start_time = self.stat.start_time()
+        rpc = self.node.get_client()
         singleton_state_tuple: Optional[
             Tuple[CoinSpend, PoolState, bool]
-        ] = await self.node.get_and_validate_singleton_state(launcher_id)
+        ] = await rpc.get_and_validate_singleton_state(launcher_id)
         await self.stat.add('update_farmer.get_and_validate_singleton_state', start_time)
 
         if singleton_state_tuple is None:
@@ -622,8 +623,9 @@ class PoolServer(Pool):
             return error_dict(PoolErrorCode.INVALID_P2_SINGLETON_PUZZLE_HASH, error_msg)
 
         start_time = self.stat.start_time()
-        response = await self.node.get_recent_signage_point_or_eos(
-            partial.payload.sp_hash, partial.payload.end_of_sub_slot)
+        with self.node.rpc_pool as rpc:
+            response = await rpc.get_recent_signage_point_or_eos(
+                partial.payload.sp_hash, partial.payload.end_of_sub_slot)
 
         # Uncomment this to collect partial request data.
         #self.collect_test_partial(response, partial)

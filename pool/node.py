@@ -74,17 +74,66 @@ class Node:
         blockchain_config: Dict,
         pool_config: Dict,
         constants: ConsensusConstants,
-        store: Optional[MysqlStore],
+        store: MysqlStore,
         args=None
     ):
         self.blockchain_config = blockchain_config
-        self.constants = constants
         self.store: MysqlStore = store
         self.args = args
         rpc_kwargs = {
             "blockchain_config": self.blockchain_config,
-            "rpc_port": pool_config["node_rpc_port"]}
-        self.rpc_pool = RpcPool(NodeRpcClient, pool_config["region"], store, **rpc_kwargs)
+            "rpc_port": pool_config["node_rpc_port"],
+            "constants": constants,
+            "args": self.args,
+        }
+        self.rpc_pool = RpcPool(NodeRpcClient, pool_config, store, **rpc_kwargs)
+
+    async def start(self):
+        await self.rpc_pool.start()
+
+    async def stop(self):
+        await self.rpc_pool.stop()
+
+    def is_synced(self):
+        return self.rpc_pool.is_synced()
+
+    def get_client(self):
+        with self.rpc_pool as rpc:
+            return rpc
+
+    async def get_peak_height(self):
+        with self.rpc_pool as rpc:
+            return rpc.blockchain_state["peak"].height
+
+    async def get_netspace(self):
+        with self.rpc_pool as rpc:
+            return int(rpc.blockchain_state["space"])
+
+    async def wait_for_sync(self, exit_event: asyncio.Event):
+        log_watch = StopWatch(secs=60, first_run=True)
+        while not exit_event.is_set():
+            if self.is_synced():
+                return
+            if log_watch.expired():
+                logging.info("Waiting for node to be synced...")
+            await asyncio.sleep(3)
+
+
+class NodeRpcClient(RpcClient):
+
+    process_name = 'node'
+
+    def __init__(self, pool_config, store, blockchain_config: Dict, rpc_port: int, ip_address: str,
+                 constants: ConsensusConstants, args):
+        super(NodeRpcClient, self).__init__(pool_config, store, ip_address)
+        self.blockchain_config = blockchain_config
+        self.client: Optional[FullNodeRpcClient] = None
+        self.rpc_port = rpc_port
+        self.constants = constants
+        self.args = args
+        self.self_ip_address = socket.gethostbyname(socket.gethostname())
+        # Keeps track of the latest state of our node
+        self.blockchain_state = {"peak": None}
 
         self.follow_singleton_tasks: Dict[bytes32, asyncio.Task] = {}
         # After this many confirmations, a transaction is considered final and irreversible
@@ -99,61 +148,30 @@ class Node:
         self.recent_signage_point_cache: LRUCache = LRUCache(30000)
         # Very short expire time to avoid reverted signage point or eos.
         self.sp_or_eos_cache_expire_time_secs = 2
-        self._test_data = {}
+
         if self.args is not None and self.args.mode == "sim":
             self.load_test_data()
 
-    async def start(self):
-        await self.rpc_pool.start()
+    def setup_mock(self):
+        mock.patch.object(NodeRpcClient, "get_recent_signage_point_or_eos",
+                          new=self.get_recent_signage_point_or_eos_mock).start()
+        mock.patch.object(NodeRpcClient, 'get_coin_records_by_puzzle_hashes',
+                          new=self.get_coin_records_by_puzzle_hashes_mock).start()
+        mock.patch.object(NodeRpcClient, 'create_absorb_transaction',
+                          new=self.create_absorb_transaction_mock).start()
+        mock.patch.object(NodeRpcClient, 'push_tx', new=self.push_tx_mock).start()
 
-    async def stop(self):
-        await self.rpc_pool.stop()
-
-    async def get_recent_signage_point_or_eos(self, sp_hash, end_of_sub_slot):
-        # Try twice in case blockchain data hasn't caught up.
-        for _ in range(3):
-            if end_of_sub_slot:
-                eos_cache = self.recent_eos_cache.get(sp_hash)
-                if eos_cache and (time.time() - eos_cache[1]) < self.sp_or_eos_cache_expire_time_secs:
-                    return eos_cache[0]
-                with self.rpc_pool as rpc:
-                    response = await rpc.client.get_recent_signage_point_or_eos(None, sp_hash)
-                if response:
-                    self.recent_eos_cache.put(sp_hash, (response, time.time()))
-                    return response
-            else:
-                sp_cache = self.recent_signage_point_cache.get(sp_hash)
-                if sp_cache and (time.time() - sp_cache[1]) < self.sp_or_eos_cache_expire_time_secs:
-                    return sp_cache[0]
-                with self.rpc_pool as rpc:
-                    response = await rpc.client.get_recent_signage_point_or_eos(sp_hash, None)
-                if response:
-                    self.recent_signage_point_cache.put(sp_hash, (response, time.time()))
-                    return response
-            # Try again after 10 seconds in case we just didn't yet receive the signage point.
-            await asyncio.sleep(2)
-        return None
-
-    async def get_recent_signage_point_or_eos_mock(self, sp_hash, end_of_sub_slot):
-        """Returns a valid mock signage point info dict."""
-        # Run anyway to simulate blockchain query even though this returns None.
-        with self.rpc_pool as rpc:
-            await rpc.client.get_recent_signage_point_or_eos(None, sp_hash)
-
-        # From actual node get_recent_signage_point_or_eos response (VDFInfo(challenge=<bytes32: ee2d0bd43515f9414e8650ddeb8670e8beb37aa992d3048f5bed226b190c0ae2>)
-        challenge = bytes.fromhex(self.test_challenges[sp_hash]) # Coordinate with test_partials.
-        cc_vdf = VDFInfo(challenge, uint64(1200), ClassgroupElement.get_default_element())
-        sp = SignagePoint(cc_vdf, None, None, None)
-        return {
-            "reverted": False,
-            "signage_point": sp,
-            "time_received": time.time()
-        }
-
-    async def get_coin_records_by_puzzle_hashes(self, scan_phs, include_spent_coins, start_height):
-        with self.rpc_pool as rpc:
-            return await rpc.client.get_coin_records_by_puzzle_hashes(
-                scan_phs, include_spent_coins, start_height)
+    def load_test_data(self):
+        partial_paths = [
+          os.getcwd() + "/tests/data/test_partials_7f96.json",
+          os.getcwd() + "/tests/data/test_partials_2070.json"]
+        self.test_challenges = {}
+        for path in partial_paths:
+            with open(path) as fp:
+                data = json.load(fp)
+                for row in data:
+                    sp_hash = hexstr_to_bytes(row["partial"]["payload"]["sp_hash"])
+                    self.test_challenges[sp_hash] = row["cc_vdf_challenge"]
 
     async def get_test_coin(self):
         coin_paths = [
@@ -171,12 +189,95 @@ class Node:
                         return row
         return None
 
+    async def start(self):
+        if self.args.mode == 'sim':
+            self.setup_mock()
+        ip_address = "localhost" if self.ip_address == self.self_ip_address else self.ip_address
+        self.client = await FullNodeRpcClient.create(
+            ip_address, uint16(self.rpc_port), DEFAULT_ROOT_PATH, self.blockchain_config)
+        self.update_blockchain_state_loop_task = create_task(self.update_blockchain_state_loop)
+
+    async def stop(self):
+        if self.update_blockchain_state_loop_task is not None:
+            self.update_blockchain_state_loop_task.cancel()
+        self.client.close()
+        await self.client.await_closed()
+
+    async def get_peak_height(self):
+        return self.blockchain_state["peak"].height
+
+    async def update_blockchain_state_loop(self):
+        """Periodically contacts the full node to get the latest state of the blockchain."""
+        while True:
+            try:
+                self.blockchain_state = await self.client.get_blockchain_state()
+                self.connection_ok = True
+                await asyncio.sleep(30)
+            except asyncio.CancelledError:
+                self.connection_ok = False
+                self.blockchain_state = {"peak": None}
+                logging.info("Cancelled update_blockchain_state_loop, closing")
+                return
+            except Exception as e:
+                self.connection_ok = False
+                self.blockchain_state = {"peak": None}
+                if isinstance(e, aiohttp.client_exceptions.ClientConnectorError):
+                    logging.warning(f"{e}\nFailed to connect to node. Retrying...")
+                else:
+                    error_stack = traceback.format_exc()
+                    logging.error(f"Unexpected error in update_blockchain_state_loop: {error_stack}")
+                await asyncio.sleep(30)
+
+    def is_synced(self):
+        return self.blockchain_state.get("peak") and self.blockchain_state["sync"]["synced"]
+
+    async def get_recent_signage_point_or_eos(self, sp_hash, end_of_sub_slot):
+        # Try twice in case blockchain data hasn't caught up.
+        for _ in range(3):
+            if end_of_sub_slot:
+                eos_cache = self.recent_eos_cache.get(sp_hash)
+                if eos_cache and (time.time() - eos_cache[1]) < self.sp_or_eos_cache_expire_time_secs:
+                    return eos_cache[0]
+                response = await self.client.get_recent_signage_point_or_eos(None, sp_hash)
+                if response:
+                    self.recent_eos_cache.put(sp_hash, (response, time.time()))
+                    return response
+            else:
+                sp_cache = self.recent_signage_point_cache.get(sp_hash)
+                if sp_cache and (time.time() - sp_cache[1]) < self.sp_or_eos_cache_expire_time_secs:
+                    return sp_cache[0]
+                response = await self.client.get_recent_signage_point_or_eos(sp_hash, None)
+                if response:
+                    self.recent_signage_point_cache.put(sp_hash, (response, time.time()))
+                    return response
+            # Try again after 10 seconds in case we just didn't yet receive the signage point.
+            await asyncio.sleep(2)
+        return None
+
+    async def get_recent_signage_point_or_eos_mock(self, sp_hash, end_of_sub_slot):
+        """Returns a valid mock signage point info dict."""
+        # Run anyway to simulate blockchain query even though this returns None.
+        await self.client.get_recent_signage_point_or_eos(None, sp_hash)
+
+        # From actual node get_recent_signage_point_or_eos response (VDFInfo(challenge=<bytes32: ee2d0bd43515f9414e8650ddeb8670e8beb37aa992d3048f5bed226b190c0ae2>)
+        challenge = bytes.fromhex(self.test_challenges[sp_hash]) # Coordinate with test_partials.
+        cc_vdf = VDFInfo(challenge, uint64(1200), ClassgroupElement.get_default_element())
+        sp = SignagePoint(cc_vdf, None, None, None)
+        return {
+            "reverted": False,
+            "signage_point": sp,
+            "time_received": time.time()
+        }
+
+    async def get_coin_records_by_puzzle_hashes(self, scan_phs, include_spent_coins, start_height):
+        return await self.client.get_coin_records_by_puzzle_hashes(
+            scan_phs, include_spent_coins, start_height)
+
     async def get_coin_records_by_puzzle_hashes_mock(self, scan_phs, include_spent_coins, start_height):
         # Run anyway to simulate blockchain query even though this returns None.
-        with self.rpc_pool as rpc:
-            await rpc.client.get_coin_records_by_puzzle_hashes(scan_phs, include_spent_coins, start_height)
-            confirmed_block_index = rpc.blockchain_state["peak"].height - self.confirmation_security_threshold
-            spent_block_index = rpc.blockchain_state["peak"].height
+        await self.client.get_coin_records_by_puzzle_hashes(scan_phs, include_spent_coins, start_height)
+        confirmed_block_index = self.blockchain_state["peak"].height - self.confirmation_security_threshold
+        spent_block_index = self.blockchain_state["peak"].height
 
         self.test_coin = await self.get_test_coin()
         if not self.test_coin:
@@ -350,40 +451,24 @@ class Node:
     async def get_coin_spend(self, coin_record: CoinRecord) -> Optional[CoinSpend]:
         if not coin_record.spent:
             return None
-        with self.rpc_pool as rpc:
-            return await rpc.client.get_puzzle_and_solution(
-                coin_record.coin.name(), coin_record.spent_block_index)
+        return await self.client.get_puzzle_and_solution(
+            coin_record.coin.name(), coin_record.spent_block_index)
 
     async def push_tx(self, spend_bundle: SpendBundle) -> Dict:
-        with self.rpc_pool as rpc:
-            return await rpc.client.push_tx(spend_bundle)
+        return await self.client.push_tx(spend_bundle)
 
     async def push_tx_mock(self, spend_bundle: SpendBundle) -> Dict:
         # Run and ignore DOUBLE_SPEND error to simulate blockchain calls.
         try:
-            with self.rpc_pool as rpc:
-                await rpc.client.push_tx(spend_bundle)
+            await self.client.push_tx(spend_bundle)
         except ValueError as e:
             # TODO: Use API constant reference instead.
             if "DOUBLE_SPEND" not in str(e):
                 raise e
         return {"status": "SUCCESS"}
 
-    def load_test_data(self):
-        partial_paths = [
-          os.getcwd() + "/tests/data/test_partials_7f96.json",
-          os.getcwd() + "/tests/data/test_partials_2070.json"]
-        self.test_challenges = {}
-        for path in partial_paths:
-            with open(path) as fp:
-                data = json.load(fp)
-                for row in data:
-                    sp_hash = hexstr_to_bytes(row["partial"]["payload"]["sp_hash"])
-                    self.test_challenges[sp_hash] = row["cc_vdf_challenge"]
-
     async def get_coin_record_by_name(self, launcher_id) -> Optional[CoinRecord]:
-        with self.rpc_pool as rpc:
-            return await rpc.client.get_coin_record_by_name(launcher_id)
+        return await self.client.get_coin_record_by_name(launcher_id)
 
     async def create_absorb_transaction(
         self,
@@ -448,77 +533,6 @@ class Node:
         await self.get_coin_record_by_name(farmer_record.launcher_id)
         spend_bundle = SpendBundle.from_json_dict(self.test_coin["spend_bundle"])
         return spend_bundle
-
-    def is_synced(self):
-        return self.rpc_pool.is_synced()
-
-    async def get_peak_height(self):
-        with self.rpc_pool as rpc:
-            return rpc.blockchain_state["peak"].height
-
-    async def get_netspace(self):
-        with self.rpc_pool as rpc:
-            return int(rpc.blockchain_state["space"])
-
-    async def wait_for_sync(self, exit_event: asyncio.Event):
-        log_watch = StopWatch(secs=60, first_run=True)
-        while not exit_event.is_set():
-            if self.is_synced():
-                return
-            if log_watch.expired():
-                logging.info("Waiting for node to be synced...")
-            await asyncio.sleep(3)
-
-
-class NodeRpcClient(RpcClient):
-
-    process_name = 'node'
-
-    def __init__(self, blockchain_config: Dict, rpc_port: int, ip_address: str):
-        super(NodeRpcClient, self).__init__(ip_address)
-        self.blockchain_config = blockchain_config
-        self.client: Optional[FullNodeRpcClient] = None
-        self.rpc_port = rpc_port
-        self.self_ip_address = socket.gethostbyname(socket.gethostname())
-        # Keeps track of the latest state of our node
-        self.blockchain_state = {"peak": None}
-
-    async def start(self):
-        ip_address = "localhost" if self.ip_address == self.self_ip_address else self.ip_address
-        self.client = await FullNodeRpcClient.create(
-            ip_address, uint16(self.rpc_port), DEFAULT_ROOT_PATH, self.blockchain_config)
-        self.update_blockchain_state_loop_task = create_task(self.update_blockchain_state_loop())
-
-    async def stop(self):
-        if self.update_blockchain_state_loop_task is not None:
-            self.update_blockchain_state_loop_task.cancel()
-        self.client.close()
-        await self.client.await_closed()
-
-    async def update_blockchain_state_loop(self):
-        """Periodically contacts the full node to get the latest state of the blockchain."""
-        while True:
-            try:
-                self.blockchain_state = await self.client.get_blockchain_state()
-                self.connection_ok = True
-                await asyncio.sleep(30)
-            except asyncio.CancelledError:
-                self.connection_ok = False
-                self.blockchain_state = {"peak": None}
-                logging.info("Cancelled update_blockchain_state_loop, closing")
-                return
-            except Exception as e:
-                self.connection_ok = False
-                self.blockchain_state = {"peak": None}
-                if isinstance(e, aiohttp.client_exceptions.ClientConnectorError):
-                    logging.warning(f"{e}\nFailed to connect to node. Retrying...")
-                else:
-                    error_stack = traceback.format_exc()
-                    logging.error(f"Unexpected error in update_blockchain_state_loop: {error_stack}")
-                await asyncio.sleep(30)
-
-    def is_synced(self):
-        return self.blockchain_state.get("peak") and self.blockchain_state["sync"]["synced"]
 
 
 def get_farmed_height(reward_coin_record: CoinRecord, genesis_challenge: bytes32) -> Optional[uint32]:

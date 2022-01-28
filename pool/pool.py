@@ -24,7 +24,7 @@ from chia.util.chia_logging import initialize_logging
 from chia.consensus.constants import ConsensusConstants
 from chia.util.config import load_config
 from chia.consensus.default_constants import DEFAULT_CONSTANTS
-from .util import deep_update, ExitSignal, StopWatch, ExitWatcher
+from .util import deep_update, ExitSignal, StopWatch, ExitWatcher, create_task
 from .tools import loki_logger
 from .live_test_case import LiveTest, LiveStat, Level
 
@@ -64,7 +64,7 @@ class Pool:
         self.stat = LiveStat(self.__class__.__name__, self.store, self.pool_config)
         await self.test.start()
         await self.stat.start()
-        self.tasks.append(asyncio.create_task(self.get_pool_configs_loop()))
+        self.add_task(self.get_pool_configs_loop)
 
     async def stop(self):
         # Stop tasks in an orderly manner.
@@ -125,7 +125,7 @@ class Pool:
                 self.print_loop_error(e)
 
     def add_task(self, task: Callable):
-        self.tasks.append(asyncio.create_task(task(), name=task.__name__))
+        self.tasks.append(create_task(task))
 
     def print_loop_error(self, e):
         error_stack = traceback.format_exc()

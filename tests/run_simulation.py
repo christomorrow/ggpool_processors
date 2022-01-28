@@ -24,6 +24,7 @@ import asyncio
 import json
 import os
 import argparse
+import yaml
 from aiohttp import ClientSession, ClientResponseError
 
 from pool.util import read_json_file
@@ -115,7 +116,11 @@ def create_win_block(launch_id):
 
 async def clear_test_data():
     store = PoolStore()
-    await store.connect(db_name="chia_staging")
+    # Load local static config.
+    with open(os.getcwd() + "/config.yaml") as f:
+        pool_config: Dict = yaml.safe_load(f)
+
+    await store.connect(pool_config["database_host"], db_name="chia_staging")
     async with store.pool() as (connection, cursor):
         await cursor.execute("DELETE FROM partials")
         await cursor.execute("DELETE FROM pool_fee_payouts")
@@ -124,7 +129,7 @@ async def clear_test_data():
                              "block_reward='{}', found_block='{}', statistics=NULL, num_found_block=0, total_paid_xch=0")
         await cursor.execute("DELETE FROM collected_coins")
         await cursor.execute("UPDATE pool_data SET value=0 WHERE name IN ('block_farmed_day', "
-                             "'block_farmed_month', 'farmer_online', 'pool_point')")
+                             "'block_farmed_day', 'farmer_online', 'pool_point')")
         await cursor.execute("UPDATE pool_data SET value='{}' WHERE name='StatisticTimestamps'")
         await cursor.execute("UPDATE pool_data SET value='{}' WHERE name IN ('GlobalInfo', "
                              "'Leaderboard', 'Netspace', 'PoolInfo', 'TotalFarmedBlock')")
@@ -174,9 +179,9 @@ if __name__ == '__main__':
     if args.function == 'post_farmer':
         post_farmer(args.iteration)
     elif args.function == 'post_partial':
-        post_partial(args.iteration)
+        post_partial("2070", args.iteration)
     elif args.function == 'create_win_block':
-        create_win_block()
+        create_win_block("2070")
     elif args.function == 'clear_test_data':
         asyncio.run(clear_test_data())
     elif args.function == 'auto_generate_test_data':

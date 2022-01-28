@@ -1,6 +1,6 @@
 """Impliments various promotions."""
 
-from typing import List
+from typing import List, Optional
 from dataclasses import dataclass, field
 from dataclasses_json import dataclass_json
 import json
@@ -14,6 +14,9 @@ from pool.util import datetime_utcnow, datetime_utcnow_iso, datetime_format
 @dataclass
 class Promotion(ABC):
 
+    display: Optional[bool] = False  # Whether to show announcement on front-page.
+    triggered_date: Optional[datetime] = None
+
     @abstractmethod
     def get(self):
         pass
@@ -23,8 +26,8 @@ class Promotion(ABC):
 @dataclass
 class FeeDiscount(Promotion):
 
-    expired_date: str
-    discount: float  # Decimal percent discount base on date. 1.0 == 100% of 1% base fee.
+    expired_date: str = ""
+    discount: float = 0  # Decimal percent discount base on date. 1.0 == 100% of 1% base fee.
 
     def get(self) -> float:
         """Returns discount value if today is within promotion date."""
@@ -35,8 +38,20 @@ class FeeDiscount(Promotion):
             return 0
 
 
+@dataclass_json
+@dataclass
+class WeeklyPayout(Promotion):
+
+    payout_day: str = ""  # "monday/tuesday...etc"
+    pot_amount: float = 0  # Amount available to payout.
+
+    def get(self) -> float:
+        return self.pot_amount
+
+
 def name_to_cls():
     """Used in mysql_store.py and pool_service.py to map json to object."""
     return {
-        "FeeDiscount": FeeDiscount
+        "FeeDiscount": FeeDiscount,
+        "WeeklyPayout": WeeklyPayout,
     }

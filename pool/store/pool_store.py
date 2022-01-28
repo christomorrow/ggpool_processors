@@ -25,9 +25,9 @@ from chia.wallet.transaction_record import TransactionRecord
 from chia.protocols.pool_protocol import PostPartialRequest
 
 from ..record import (
-    FarmerRecord, PendingPartialRecord, CollectedCoinRecord, FarmerPointRecord,
-    FarmerXchRecord, TestResultRecord, StatResultRecord, VmConfig)
-from ..util import maybe_to_number, datetime_format_iso, datetime_utcnow_iso
+    FarmerRecord, PendingPartialRecord, CollectedCoinRecord,
+    FarmerXchRecord, TestResultRecord, StatResultRecord, VmConfig, PendingPayoutRecord)
+from ..util import maybe_to_number, datetime_format_iso, datetime_utcnow_iso, datetime_format
 from ..api_protocol import FarmerInfo, PoolInfo
 from .promotion_record import Promotion
 from . import promotion_record
@@ -54,7 +54,7 @@ class PoolStore(MysqlStore):
             row[7],
             row[8],
             row[9],
-            True if row[10] == 1 else False,
+            bool(row[10]),
             row[11],
             row[12],
             row[13]
@@ -195,14 +195,6 @@ class PoolStore(MysqlStore):
               start_index = int(rows[0][1])
             return all_phs, start_index
 
-    async def get_farmer_points_info(self) -> List[FarmerPointRecord]:
-        async with self.pool() as (connection, cursor):
-            await cursor.execute(f"SELECT launcher_id, points, discount from farmers WHERE points > 0")
-            rows = await cursor.fetchall()
-            return [FarmerPointRecord(
-                bytes.fromhex(launcher_id), points, discount
-            ) for launcher_id, points, discount in rows]
-
     async def get_farmer_xch_and_payout_instructions(self, payout_threshold: uint64) -> List[Tuple[uint64, bytes]]:
         async with self.pool() as (connection, cursor):
             await cursor.execute(f"SELECT launcher_id, xch, payout_instructions from farmers WHERE xch>%s", str(payout_threshold))
@@ -242,7 +234,6 @@ class PoolStore(MysqlStore):
             batch_id = payment_targets[0].get("batch_id")
             pool_fee_id = payment_targets[0].get("pool_fee_id")
             if batch_id:
-                launcher_ids = [target["launcher_id"] for target in payment_targets if "launcher_id" in target]
                 await cursor.execute(
                     "UPDATE payouts SET is_confirmed=%s, confirmed_block=%s, coin_hash=%s WHERE batch_id=%s",
                     (int(is_confirmed), str(transaction.confirmed_at_height),
@@ -252,6 +243,18 @@ class PoolStore(MysqlStore):
                     "UPDATE pool_fee_payouts SET is_confirmed=%s, confirmed_block=%s, coin_hash=%s "
                     "WHERE id=%s", (int(is_confirmed), str(transaction.confirmed_at_height),
                     transaction.to_puzzle_hash.hex(), pool_fee_id))
+
+    async def update_failed_payment_status(self, payment_targets: List):
+        async with self.pool() as (connection, cursor):
+            batch_id = payment_targets[0].get("batch_id")
+            pool_fee_id = payment_targets[0].get("pool_fee_id")
+            if batch_id:
+                await cursor.execute(
+                    "UPDATE payouts SET is_confirmed=-1 WHERE batch_id=%s", batch_id)
+            elif pool_fee_id:
+                await cursor.execute(
+                    "UPDATE pool_fee_payouts SET is_confirmed=-1 WHERE id=%s", pool_fee_id)
+
 
     async def confirm_partials(self, partials: List[PendingPartialRecord]):
         partial_ids = [str(partial.id) for partial in partials]
@@ -311,7 +314,7 @@ class PoolStore(MysqlStore):
                     bytes.fromhex(row[2]),
                     bytes.fromhex(row[3]),
                     bytes.fromhex(row[4]),
-                    True if row[5] == 1 else False,
+                    bool(row[5]),
                     row[6],
                     bytes.fromhex(row[7])
                 ) for row in rows]
@@ -560,7 +563,7 @@ class PoolStore(MysqlStore):
         # Pool data that gets updated in pool_service.py.
         data_names = [
             "Netspace", "PoolInfo", "Leaderboard", "GlobalInfo", "block_farmed_day",
-            "block_farmed_month", "farmer_online", "pool_point"
+            "farmer_online", "pool_point"
         ]
         async with self.pool() as (connection, cursor):
             await cursor.execute(f'SELECT name, value, type FROM pool_data WHERE name IN ({"%s," * (len(data_names) - 1)}%s)',
@@ -631,7 +634,7 @@ class PoolStore(MysqlStore):
                     farmer = FarmerInfo.from_json(statistics_json)
                     farmer.launcher_id = row["launcher_id"]
                     farmer.points = int(row["points"])
-                    farmer.is_pool_member = True if row["is_pool_member"] == 1 else False
+                    farmer.is_pool_member = bool(row["is_pool_member"])
                     farmer.xch = uint64(row["xch"]) / (10 ** 12)
                     farmer.date = datetime_format_iso(row["timestamp"])
                     farmer.total_paid_xch = uint64(row["total_paid_xch"]) / (10 ** 12)
@@ -698,7 +701,7 @@ class PoolStore(MysqlStore):
         timestamp = last_timestamp - timedelta(minutes = 10)
         async with self.pool() as (connection, cursor):
             await cursor.execute(
-                "SELECT launcher_id, timestamp, is_confirmed, coin_hash, confirmed_block, xch "
+                "SELECT launcher_id, timestamp, is_confirmed, coin_hash, confirmed_block, xch, label "
                 "FROM payouts WHERE timestamp>%s ORDER BY id ASC", timestamp)
             rows = await cursor.fetchall()
             result_dict = dict((row[0], []) for row in rows)
@@ -709,7 +712,7 @@ class PoolStore(MysqlStore):
                 time_now = row[1]
                 amount = uint64(row[5]) / (10 ** 12)
                 result_dict[row[0]].append(FarmerInfo.Payout(
-                    datetime_format_iso(row[1]), status, coin_id, block, 0, amount))
+                    datetime_format_iso(row[1]), status, coin_id, block, 0, amount, row[6]))
             if rows:
                 last_timestamp = rows[-1][1]
             return result_dict, last_timestamp
@@ -717,9 +720,8 @@ class PoolStore(MysqlStore):
     async def get_pool_summary(self):
         async with self.pool(aiomysql.DictCursor) as (connection, cursor):
             await cursor.execute(
-                "SELECT (SELECT COUNT(*) FROM farmers WHERE is_pool_member=1) AS farmer_online,"
-                "(SELECT COUNT(*) FROM collected_coins WHERE timestamp > now() - interval 1 DAY) as block_farmed_day,"
-                "(SELECT COUNT(*) FROM collected_coins WHERE timestamp > now() - interval 30 DAY) as block_farmed_month")
+                "SELECT (SELECT COUNT(*) FROM farmers WHERE is_pool_member=1 AND points > 0) AS farmer_online,"
+                "(SELECT COUNT(*) FROM collected_coins WHERE timestamp > now() - interval 1 DAY) as block_farmed_day")
             return await cursor.fetchone()
 
     async def get_recent_farmed_blocks(self):
@@ -746,7 +748,6 @@ class PoolStore(MysqlStore):
                         block="Pending",
                         coin_hash="Pending",
                         farmer_id="Pending",
-                        luck="Pending",
                         date=datetime_format_iso(row[4]),
                     )
                 farmed_blocks.append(block)
@@ -757,20 +758,6 @@ class PoolStore(MysqlStore):
             await cursor.execute("SELECT launcher_id, discount FROM farmers")
             rows = await cursor.fetchall()
             return dict((launcher_id, discount) for launcher_id, discount in rows)
-
-    async def get_available_promotions(self) -> List[Promotion]:
-        async with self.pool() as (connection, cursor):
-            await cursor.execute("SELECT name, value FROM promotions WHERE enabled=1")
-            rows = await cursor.fetchall()
-            name_to_cls = promotion_record.name_to_cls()
-            promos = []
-            for row in rows:
-                try:
-                    promos.append(name_to_cls[row[0]].from_json(row[1]))
-                except Exception as e:
-                    error_stack = traceback.format_exc()
-                    logging.error(f"Loading %s promotion from db failed: {e} {error_stack}")
-            return promos
 
     async def get_harvester_data(self) -> Dict[str, str]:
         async with self.pool() as (connection, cursor):
@@ -783,3 +770,64 @@ class PoolStore(MysqlStore):
             await cursor.execute("SELECT harvester_id FROM harvesters")
             rows = await cursor.fetchall()
             return set(r[0] for r in rows)
+
+    async def get_last_win_block_number(self) -> int:
+        """Used to increment starting block number in scanning for block rewards."""
+        async with self.pool() as (connection, cursor):
+            await cursor.execute("SELECT confirmed_block FROM collected_coins ORDER BY "
+                                 "confirmed_block DESC LIMIT 1")
+            row = await cursor.fetchone()
+            if row:
+                return row[0]
+            return None
+
+    async def get_available_promotions(self) -> Dict:
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                "SELECT name, value, triggered_date, display FROM promotions WHERE enabled=1")
+            rows = await cursor.fetchall()
+            name_to_cls = promotion_record.name_to_cls()
+            promotions = {}
+            for row in rows:
+                try:
+                    promo = name_to_cls[row[0]].from_json(row[1])
+                    promo.triggered_date = datetime_format(row[2])
+                    promo.display = bool(row[3])
+                    promotions[row[0]] = promo
+                except Exception as e:
+                    error_stack = traceback.format_exc()
+                    logging.error(f"Loading %s promotion from db failed: {e} {error_stack}")
+            return promotions
+
+    async def get_pending_payout(self) -> List[PendingPayoutRecord]:
+        async with self.pool() as (connection, cursor):
+            await cursor.execute("SELECT id, launcher_id, payout_instructions, xch FROM payouts "
+                                 "WHERE batch_id is NULL")
+            rows = await cursor.fetchall()
+            return [PendingPayoutRecord(
+                r[0], bytes.fromhex(r[1]), bytes.fromhex(r[2]), r[3]) for r in rows]
+
+    async def insert_promo_payouts(self, payout_data):
+        """Clear farmer's xch and add to payouts records for processing payment."""
+        async with self.pool() as (connection, cursor):
+            await cursor.execute("UPDATE promotions SET triggered_date=now() WHERE name='WeeklyPayout'")
+            await cursor.executemany(
+                "INSERT into payouts (launcher_id, payout_instructions, xch, label) "
+                "VALUES(%s, %s, %s, 'promotion')", payout_data)
+            await connection.commit()
+
+    async def update_pending_payouts(self, pending_payouts: List[PendingPayoutRecord]) -> int:
+        """Increment farmer total and set payouts batch_id."""
+        async with self.pool() as (connection, cursor):
+            data = [(str(p.xch), p.launcher_id.hex()) for p in pending_payouts]
+            await self.execute_multi(
+                "UPDATE farmers SET total_paid_xch=(total_paid_xch+%s) WHERE launcher_id=%s", data)
+
+            #  Add pending payouts.
+            batch_id = time.time_ns()
+            payout_ids = [str(p.id) for p in pending_payouts]
+            await cursor.execute(
+                f'UPDATE payouts SET batch_id=%s WHERE id IN ({"%s," * (len(payout_ids) - 1)}%s)',
+                [batch_id] + payout_ids)
+            await connection.commit()
+            return batch_id

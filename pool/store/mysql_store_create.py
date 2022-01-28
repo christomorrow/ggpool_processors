@@ -135,8 +135,8 @@ async def create_table(loop, clear_table, db_name):
             "payout_instructions VARCHAR(100),"  # Farmer wallet ID which receives the payment.
             "coin_hash VARCHAR(100),"  # Payout coin ID.
             "xch bigint DEFAULT 0,"  # Amount paid to farmer.
-            "batch_id bigint"  # ID of the batch we use to send multiple payments
-            # (|max_additions_per_transaction|).
+            "batch_id bigint,"  # ID of the batch we use to send multiple payments.
+            "label VARCHAR(100)"
             ")"
         )
 
@@ -233,8 +233,6 @@ async def create_table(loop, clear_table, db_name):
         await cursor.execute(
             "INSERT IGNORE INTO pool_data (name, value) VALUES('block_farmed_day', '0')")
         await cursor.execute(
-            "INSERT IGNORE INTO pool_data (name, value) VALUES('block_farmed_month', '0')")
-        await cursor.execute(
             "INSERT IGNORE INTO pool_data (name, value) VALUES('pool_point', '0')")
         await cursor.execute(
             "INSERT IGNORE INTO pool_data (name, value) VALUES('wallet_balance', '{}')")
@@ -251,7 +249,9 @@ async def create_table(loop, clear_table, db_name):
                 "label VARCHAR(100),"  # Front-end label for discount.
                 "value JSON DEFAULT ('{}'),"
                 "description TEXT,"
-                "enabled tinyint DEFAULT 0"
+                "enabled tinyint DEFAULT 0,"
+                "triggered_date DATETIME,"
+                "display tinyint DEFAULT 0"
                 ")"
             )
         )

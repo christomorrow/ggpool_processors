@@ -2,7 +2,7 @@
 
 These data are populated by pool_service.py and served by ggpool_api_server/api_server.py.
 """
-from typing import List, Dict
+from typing import List, Dict, Optional
 from dataclasses import dataclass, field
 from dataclasses_json import dataclass_json
 import json
@@ -57,10 +57,20 @@ class GlobalInfo:
         type: str
         enable: bool
 
+    @dataclass
+    class WeeklyPot(BaseData):
+        """Giveaway Chia Pot."""
+        payout_day: str = ""  # Day of the week for payout (monday/tuesday..etc)
+        pot_amount: float = 0  # Pot amount available to payout.
+        payout_amount: float = 0  # pot_amount / num_qualified_farmers
+        min_payout_tib: int = 0  # Minimum number TiB space qualified for payout.
+        num_farmers: int = 0  # Total qualified farmers
+
     global_netspace: float = 0  # Current netspace.
     coin_prices: List[CoinPrice] = field(default_factory=list)  # List of coin prices (XHC, BTC)
     btc_price: float = 0
     notices: List[Notice] = field(default_factory=list)
+    weekly_pot: WeeklyPot = WeeklyPot()
 
 
 @dataclass_json
@@ -93,8 +103,6 @@ class PoolInfo:
     pool_point: int = 0  # Total points from all farmers during the pass x hour.
     farmer_online: int = 0 # Total number of farmers currently online.
     estimate_win_time: int = 0  # Estimate win time (seconds).
-    block_farmed_day: int = 0 # Total block farmed by the pool in 24 hour.
-    block_farmed_month: int = 0 # Total block farmed by the pool in 30 days.
     coin_per_tib: float = 0 # Estimate amount of XCH earned per TiB.
     total_farmed_blocks: List[TotalFarmedBlock] = field(default_factory=list)  # Total blocks found per day.
     pool_netspaces: List[Netspace] = field(default_factory=list)  # List of netspace over the past 30 days.
@@ -170,6 +178,7 @@ class FarmerInfo:
         block: int  # Block number.
         duration: int  # seconds since last payout.
         amount: float  # XCH payout amount that was sent to farmer's wallet.
+        label: Optional[str] = ""
 
     @dataclass
     class Harvester:

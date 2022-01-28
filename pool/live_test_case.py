@@ -61,6 +61,7 @@ class LiveTest:
             "clean_database_loop",
             "compute_farmer_statistics_loop",
             "compute_pool_info_loop",
+            "compute_weekly_payout_promotion",
         )
     }
 

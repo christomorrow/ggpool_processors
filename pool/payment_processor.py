@@ -71,7 +71,7 @@ class PaymentProcessor(pool.Pool):
 
         Save the transactions that we should make to `amount_to_distribute`.
         """
-        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=30)
+        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=60)
         await self.node.wait_for_sync(self.exit_event)
 
         while not await exit_watcher.is_set():
@@ -89,6 +89,7 @@ class PaymentProcessor(pool.Pool):
 
                 # TODO: Add function to follow-up with pending payment.  Retry if necessary.
                 start_time = self.stat.start_time()
+                batch_size = self.max_additions_per_transaction
                 async with self.store.lock:
 
                     # Make pool fee payout in a separate spend bundle so it can't be easily tracked.
@@ -101,13 +102,29 @@ class PaymentProcessor(pool.Pool):
                             "pool_fee_id": pool_fee_id
                         }])
 
+                    # Create pending payouts (promo..etc).
+                    pending_payouts = await self.store.get_pending_payout()
+                    if pending_payouts:
+                        logging.info("Starting to create %s promo payouts.", len(pending_payouts))
+                        for i in range(0, len(pending_payouts), batch_size):
+                            # It's ok to clear them out now, we will track payment in |payouts| table.
+                            payout_batch = pending_payouts[i:i+batch_size]
+                            batch_id = await self.store.update_pending_payouts(payout_batch)
+                            payment_list: List[Dict] = []
+                            for payout in payout_batch:
+                                payment_list.append({
+                                    "puzzle_hash": payout.payout_instructions,
+                                    "amount": payout.xch - self.blockchain_fee,
+                                    "batch_id": batch_id
+                                })
+                            await self.pending_payments.put(payment_list)
+
                     # Get the points of each farmer, as well as payout instructions. Here a chia address is used,
                     # but other blockchain addresses can also be used.
                     farmer_xch_records: List[FarmerXchRecord
                     ] = await self.store.get_farmer_xch_and_payout_instructions(self.payout_threshold)
                     if farmer_xch_records:
                         logging.info("Starting to create payment for %s farmers.", len(farmer_xch_records))
-                        batch_size = self.max_additions_per_transaction
                         for i in range(0, len(farmer_xch_records), batch_size):
                             # It's ok to clear them out now, we will track payment in |payouts| table.
                             farmer_batch = farmer_xch_records[i:i+batch_size]
@@ -142,27 +159,42 @@ class PaymentProcessor(pool.Pool):
                 payment_targets = self.pending_payments.get_nowait()
                 logging.info("Submitting %s payments:", len(payment_targets))
 
+                start_time = self.stat.start_time()
+
                 try:
-                    start_time = self.stat.start_time()
-                    transaction: TransactionRecord = await self.wallet.send_transaction_multi(
-                        payment_targets, fee=self.blockchain_fee
-                    )
-                    await self.stat.add("submit_payment_loop.send_transaction_multi", start_time)
+                    wallet_rpc = self.wallet.get_client()
                 except ValueError as e:
                     error_msg = self.print_loop_error(e)
                     await self.test.failed(error_msg)
                     await self.pending_payments.put(payment_targets)
                     continue
 
-                logging.debug(f"Transaction: {transaction}")
+                # Don't add failed payment back incase we did submit the payment.
+                transaction: TransactionRecord = await wallet_rpc.send_transaction_multi(
+                    payment_targets, fee=self.blockchain_fee
+                )
 
+                await self.stat.add("submit_payment_loop.send_transaction_multi", start_time)
+
+                logging.debug(f"Transaction: {transaction}")
                 peak_height = await self.node.get_peak_height()
+
+                fail_get_transaction_attemp = 0
                 while (
                     not transaction.confirmed
                     or not (peak_height - transaction.confirmed_at_height) > self.confirmation_security_threshold
                 ):
                     start_time = self.stat.start_time()
-                    transaction = await self.wallet.get_transaction(transaction.name)
+                    try:
+                        transaction = await wallet_rpc.get_transaction(transaction.name)
+                    except Exception as e:
+                        logging.debug("fail_get_transaction_attemp: %s", get_transaction_attemp)
+                        logging.warning(e)
+                        fail_get_transaction_attemp += 1
+                        if fail_get_transaction_attemp > 3:
+                            raise e
+                        await asyncio.sleep(10)
+                        continue
                     peak_height = await self.node.get_peak_height()
                     logging.debug(f"Waiting for transaction to obtain {self.confirmation_security_threshold} confirmations")
                     if not transaction.confirmed:
@@ -178,6 +210,7 @@ class PaymentProcessor(pool.Pool):
 
             except Exception as e:
                 # TODO(pool): retry transaction if failed.
+                # TODO: change update_payment_status to custom update_failed_payment_status
                 if payment_targets:
                     await self.store.update_payment_status(payment_targets, False)
                 error_msg = self.print_loop_error(e)

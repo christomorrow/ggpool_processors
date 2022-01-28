@@ -27,7 +27,6 @@ from chia.types.blockchain_format.coin import Coin
 from chia.types.coin_record import CoinRecord
 from chia.types.coin_spend import CoinSpend
 from chia.util.bech32m import decode_puzzle_hash
-from chia.consensus.constants import ConsensusConstants
 from chia.util.ints import uint8, uint16, uint32, uint64
 from chia.util.byte_types import hexstr_to_bytes
 from chia.util.default_root import DEFAULT_ROOT_PATH
@@ -59,8 +58,10 @@ class Wallet:
         rpc_kwargs = {
             "blockchain_config": self.blockchain_config,
             "wallet_fingerprint": wallet_fingerprint,
-            "rpc_port": pool_config["wallet_rpc_port"]}
-        self.rpc_pool = RpcPool(WalletRpcClient, pool_config["region"], store, **rpc_kwargs)
+            "rpc_port": pool_config["wallet_rpc_port"],
+            "wallet_id": wallet_id,
+        }
+        self.rpc_pool = RpcPool(WalletRpcClient, pool_config, store, **rpc_kwargs)
         self.wallet_id = wallet_id
 
     async def start(self):
@@ -71,14 +72,6 @@ class Wallet:
 
     def is_synced(self):
         return self.rpc_pool.is_synced()
-
-    async def send_transaction_multi(self, payment_targets, fee: None) -> TransactionRecord:
-        with self.rpc_pool as rpc:
-            return await rpc.client.send_transaction_multi(self.wallet_id, payment_targets, fee=fee)
-
-    async def get_transaction(self, transaction_name):
-        with self.rpc_pool as rpc:
-            return await rpc.client.get_transaction(self.wallet_id, transaction_name)
 
     async def get_wallet_balance(self):
         with self.rpc_pool as rpc:
@@ -93,18 +86,24 @@ class Wallet:
                 logging.info("Waiting for wallet to be synced...")
             await asyncio.sleep(3)
 
+    def get_client(self):
+        with self.rpc_pool as rpc:
+            return rpc
+
 
 class WalletRpcClient(RpcClient):
 
     process_name = 'wallet'
 
-    def __init__(self, blockchain_config: Dict, rpc_port: int, ip_address: str, wallet_fingerprint):
-        super(WalletRpcClient, self).__init__(ip_address)
+    def __init__(self, pool_config, store, blockchain_config: Dict, rpc_port: int, ip_address: str,
+                 wallet_fingerprint, wallet_id):
+        super(WalletRpcClient, self).__init__(pool_config, store, ip_address)
         self.blockchain_config = blockchain_config
         self.client: Optional[FullNodeRpcClient] = None
         # This is the wallet fingerprint and ID for the wallet spending the funds from `self.default_target_puzzle_hash`
         self.wallet_fingerprint = wallet_fingerprint
         self.rpc_port = rpc_port
+        self.wallet_id = wallet_id
         self.logged_in = False
         self.get_wallet_peak_task: Optional[asyncio.Task] = None
         # Whether or not the wallet is synced (required to make payments)
@@ -116,7 +115,7 @@ class WalletRpcClient(RpcClient):
         ip_address = "localhost" if self.ip_address == self_ip_address else self.ip_address
         self.client = await wallet_rpc_client.WalletRpcClient.create(
             ip_address, uint16(self.rpc_port), DEFAULT_ROOT_PATH, self.blockchain_config)
-        self.get_wallet_peak_task = create_task(self.get_peak_loop())
+        self.get_wallet_peak_task = create_task(self.get_peak_loop)
 
     async def stop(self):
         if self.get_wallet_peak_task is not None:
@@ -128,7 +127,6 @@ class WalletRpcClient(RpcClient):
         """
         Periodically contacts the full node to get the latest state of the blockchain
         """
-        stored_status = None
         while True:
             await asyncio.sleep(30)
             try:
@@ -160,3 +158,9 @@ class WalletRpcClient(RpcClient):
 
     def is_synced(self):
         return self.logged_in and self.synced
+
+    async def send_transaction_multi(self, payment_targets, fee: None) -> TransactionRecord:
+        return await self.client.send_transaction_multi(self.wallet_id, payment_targets, fee=fee)
+
+    async def get_transaction(self, transaction_name):
+        return await self.client.get_transaction(self.wallet_id, transaction_name)

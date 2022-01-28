@@ -8,7 +8,7 @@ import traceback
 from asyncio import Task
 from math import floor
 from typing import Dict, Optional, Set, List, Tuple, Callable
-from unittest import mock
+import pprint
 
 from blspy import AugSchemeMPL, G1Element
 from chia.consensus.block_rewards import calculate_pool_reward
@@ -35,11 +35,10 @@ from chia.wallet.transaction_record import TransactionRecord
 from chia.pools.pool_puzzles import get_most_recent_singleton_coin_from_coin_spend
 from chia.types.spend_bundle import SpendBundle
 
-from .record import FarmerRecord, PendingPartialRecord, FarmerPointRecord
+from .record import FarmerRecord, PendingPartialRecord
 from .util import error_dict, RequestMetadata, update_json_file, ExitWatcher
 from .live_test_case import LiveTest, LiveStat, Level
 from .node import Node
-from . import node  # For mocking.
 from . import pool
 
 from chia.consensus.default_constants import DEFAULT_CONSTANTS
@@ -59,18 +58,17 @@ class RewardProcessor(pool.Pool):
         # The exact amount we expect to collect for each block win.
         self.pool_coin_portion_to_collect = 1.75 * (10**12)
 
-        # Another check to make sure we don't add coin we've already seen.
-        self.discovered_coin_hashes: Set[bytes32] = set()
+        # Coin discovered but waiting for confirmation.
+        self.pending_coin_records = {}
 
     async def start(self):
         await super().start()
         self.node = Node(self.blockchain_config, self.pool_config, self.constants, self.store, self.args)
         await self.node.start()
-        if self.args.mode == 'sim':
-            self.setup_mock()
 
         # Don't scan anything before this height, for efficiency (for example pool start date)
-        self.scan_start_height: uint32 = uint32(self.pool_config["scan_start_height"])
+        last_win_block_num = await self.store.get_last_win_block_number()
+        self.scan_start_height: uint32 = uint32(last_win_block_num or self.pool_config["scan_start_height"]) + 1
 
         # After this many confirmations, a transaction is considered final and irreversible
         self.confirmation_security_threshold = self.pool_config["confirmation_security_threshold"]
@@ -79,13 +77,6 @@ class RewardProcessor(pool.Pool):
         self.add_task(self.collect_pool_rewards_loop)
         await self.test.passed()
         logging.info('Reward Processor started.')
-
-    def setup_mock(self):
-        mock.patch.object(node.Node, 'get_coin_records_by_puzzle_hashes',
-                          new=self.node.get_coin_records_by_puzzle_hashes_mock).start()
-        mock.patch.object(node.Node, 'create_absorb_transaction',
-                          new=self.node.create_absorb_transaction_mock).start()
-        mock.patch.object(node.Node, 'push_tx', new=self.node.push_tx_mock).start()
 
     async def collect_pool_rewards_loop(self):
         """
@@ -100,19 +91,22 @@ class RewardProcessor(pool.Pool):
                 coin_collected = 0
 
                 start_time = self.stat.start_time()
-                peak_height = await self.node.get_peak_height()
+                rpc = self.node.get_client()
+                peak_height = await rpc.get_peak_height()
 
                 # Only get puzzle hashes with a minimum number of confirmations to avoid reorg issues.
-                coin_records: List[CoinRecord] = await self.node.get_coin_records_by_puzzle_hashes(
+                coin_records: List[CoinRecord] = await rpc.get_coin_records_by_puzzle_hashes(
                     self.scan_p2_singleton_puzzle_hashes,
-                    include_spent_coins=False,
+                    include_spent_coins=True,
                     start_height=self.scan_start_height,
                 )
+                found_block_heights = [cr.confirmed_block_index for cr in coin_records]
                 logging.info(
                     f"Scanning {len(self.scan_p2_singleton_puzzle_hashes)} farmers for block rewards "
                     f"from {self.scan_start_height} to {peak_height}. "
-                    f"Found: {len(coin_records)}"
+                    f"Found: {len(coin_records)} at heights: {found_block_heights}"
                 )
+
                 ph_to_amounts: Dict[bytes32, int] = {}
                 ph_to_coins: Dict[bytes32, List[CoinRecord]] = {}
                 not_buried_amounts = 0
@@ -125,17 +119,20 @@ class RewardProcessor(pool.Pool):
                     if cr.confirmed_block_index > peak_height - self.confirmation_security_threshold:
                         not_buried_amounts += cr.coin.amount
                         continue
+
                     if cr.coin.puzzle_hash not in ph_to_amounts:
                         ph_to_amounts[cr.coin.puzzle_hash] = 0
                         ph_to_coins[cr.coin.puzzle_hash] = []
                     ph_to_amounts[cr.coin.puzzle_hash] += cr.coin.amount
                     ph_to_coins[cr.coin.puzzle_hash].append(cr)
 
+                    logging.debug("coin_records amount %s %s", cr.coin.amount, cr.coin.amount == self.pool_coin_portion_to_collect)
+                    logging.debug("coin_records pending %s",  cr.coin.get_hash() in self.pending_coin_records)
                     if (cr.coin.amount == self.pool_coin_portion_to_collect
-                        and cr.coin.get_hash() not in self.discovered_coin_hashes):
+                        and cr.coin.get_hash() not in self.pending_coin_records):
                         logging.info("reward_processor coin hash %s", cr.coin.get_hash().hex())
                         await self.store.add_coin_to_be_collected(cr)
-                        self.discovered_coin_hashes.add(cr.coin.get_hash())
+                        self.pending_coin_records[cr.coin.get_hash()] = cr
 
                 # For each p2sph, get the FarmerRecords.
                 farmer_records = await self.store.get_farmer_records_for_p2_singleton_phs(
@@ -154,9 +151,11 @@ class RewardProcessor(pool.Pool):
                 if len(coin_records) > 0:
                     logging.info(f"Claimable amount: {claimable_amounts / (10**12)}")
                     logging.info(f"Not claimable amount: {not_claimable_amounts / (10**12)}")
-                    logging.info(f"Not buried amounts: {not_buried_amounts / (10**12)}")
+                    logging.info(f"Pending confirmation amounts: {not_buried_amounts / (10**12)}")
+                    logging.debug(coin_records)
 
                 for farmer in farmer_records:
+                    logging.debug("farmer_records %s", len(farmer_records))
                     if farmer.is_pool_member:
                         singleton_tip: Optional[Coin] = get_most_recent_singleton_coin_from_coin_spend(
                             farmer.singleton_tip
@@ -168,39 +167,65 @@ class RewardProcessor(pool.Pool):
                         # for pool to absorb.
                         singleton_coin_record: Optional[
                             CoinRecord
-                        ] = await self.node.get_coin_record_by_name(singleton_tip.name())
+                        ] = await rpc.get_coin_record_by_name(singleton_tip.name())
                         if singleton_coin_record is None:
                             continue
+
                         if singleton_coin_record.spent:
                             # Note: for simulation, farmer must still be a member of pool, otherwise coin = spent.
                             logging.warning(
-                                f"Singleton coin {singleton_coin_record.coin.name()} is spent, will "
+                                f"Singleton coin {singleton_coin_record.coin.name()} height {singleton_coin_record.confirmed_block_index} is spent, will "
                                 f"not claim rewards"
                             )
-                            continue
 
-                        spend_bundle = await self.node.create_absorb_transaction(
+                        spend_bundle = await rpc.create_absorb_transaction(
                             farmer,
                             ph_to_coins[farmer.p2_singleton_puzzle_hash],
                             self.constants.GENESIS_CHALLENGE,
                         )
-
                         if spend_bundle is None:
                             continue
 
-                        push_tx_response: Dict = await self.node.push_tx(spend_bundle)
-                        if push_tx_response["status"] == "SUCCESS":
+                        absorb_ok = False
+                        try:
+                            push_tx_response: Dict = await rpc.push_tx(spend_bundle)
+                            absorb_ok = push_tx_response["status"] == "SUCCESS"
+                            if absorb_ok:
+                                logging.info(f"Submitted transaction successfully: {spend_bundle.name().hex()}")
+                        except ValueError as e:
+                            if "DOUBLE_SPEND" in str(e):
+                                logging.warning(e)
+                                absorb_ok = True
+                            else:
+                                raise e
+
+                        if absorb_ok:
                             for coin_spend in spend_bundle.coin_spends:
                                 if coin_spend.coin.amount == self.pool_coin_portion_to_collect:
+
+                                    coin_record = None
+                                    if coin_spend.coin.get_hash() in self.pending_coin_records:
+                                        coin_record = self.pending_coin_records[coin_spend.coin.get_hash()]
+                                        del self.pending_coin_records[coin_spend.coin.get_hash()]
+                                        if not self.pending_coin_records:
+                                            self.scan_start_height = coin_record.confirmed_block_index + 1
+                                        else:
+                                            self.scan_start_height = min(cr.confirmed_block_index for cr in self.pending_coin_records.values())
+                                    else:
+                                        logging.error("Coin hash %s not found in pending_coin_records: %s", coin_spend.coin.get_hash(), self.pending_coin_records)
+
+                                    confirmed_block_index = coin_record.confirmed_block_index if coin_record else singleton_coin_record.confirmed_block_index
                                     await self.store.update_collected_coin(
                                         coin_spend.coin, True, farmer.launcher_id,
-                                        singleton_coin_record.confirmed_block_index)
+                                        confirmed_block_index)
 
                                     debug_coin = {
                                         "amount": coin_spend.coin.amount,
                                         "puzzle_hash": coin_spend.coin.puzzle_hash,
                                         "parent_coin_info": coin_spend.coin.parent_coin_info,
-                                        "launcher_id": farmer.launcher_id
+                                        "launcher_id": farmer.launcher_id,
+                                        "singleton_coin_record.confirmed_block_index": singleton_coin_record.confirmed_block_index,
+                                        "coin_record": coin_record.confirmed_block_index if coin_record else 0
                                     }
                                     logging.debug(f"Collected coin: {debug_coin}")
                                     coin_collected += 1
@@ -209,7 +234,6 @@ class RewardProcessor(pool.Pool):
                                     #self.collect_test_coin(farmer, spend_bundle)
 
                             await self.test.passed()
-                            logging.info(f"Submitted transaction successfully: {spend_bundle.name().hex()}")
                         else:
                             error_msg = f"Error submitting transaction: {push_tx_response}"
                             await self.test.failed(error_msg)

@@ -2,12 +2,14 @@ from typing import Optional, Any
 import aiomysql
 import gzip
 from aiocache import cached, Cache
+from blspy import G1Element
 
 from ..api_protocol import FarmerInfo, GlobalInfo, PublicInfo, AccountInfo
 from .pool_store import PoolStore
 from .. import api_protocol
 from ..util import datetime_format_iso
 from ..record import FarmerLoginRecord
+from chia.types.blockchain_format.sized_bytes import bytes32
 
 
 class ApiStore(PoolStore):
@@ -67,13 +69,13 @@ class ApiStore(PoolStore):
             return None
 
     @cached(ttl=60, cache=Cache.MEMORY)
-    async def get_farmer_login_record(self, launcher_id: str) -> FarmerLoginRecord:
-        async with self.pool(aiomysql.DictCursor) as (connection, cursor):
+    async def get_farmer_login_record(self, launcher_id: bytes32) -> FarmerLoginRecord:
+        async with self.pool() as (connection, cursor):
             await cursor.execute(
-                "SELECT authentication_public_key FROM farmers WHERE launcher_id=%s", launcher_id)
+                "SELECT authentication_public_key FROM farmers WHERE launcher_id=%s", launcher_id.hex())
             row = await cursor.fetchone()
             if row:
-                return FarmerLoginRecord(row[0])
+                return FarmerLoginRecord(G1Element.from_bytes(bytes.fromhex(row[0])))
             return None
 
     @cached(ttl=60, cache=Cache.MEMORY)

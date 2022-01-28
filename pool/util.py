@@ -383,8 +383,8 @@ def maybe_to_number(value: str):
     return value
 
 
-def create_task(task_func):
-    task = asyncio.create_task(task_func)
+def create_task(task: Callable):
+    task = asyncio.create_task(task(), name=task.__name__)
     task.add_done_callback(_log_task_exception)
     return task
 
@@ -405,14 +405,20 @@ def _log_task_exception(task: asyncio.Task) -> None:
 
 def datetime_format(value):
     """Timezone aware datetime format."""
-    if isinstance(value, datetime.datetime):
-        return value.replace(tzinfo=datetime.timezone.utc)
-    return datetime.datetime.strptime(
-        value, "%Y-%m-%d %H:%M:%S").replace(tzinfo=datetime.timezone.utc)
+    try:
+      if isinstance(value, datetime.datetime):
+          return value.replace(tzinfo=datetime.timezone.utc)
+      return datetime.datetime.strptime(
+          value, "%Y-%m-%d %H:%M:%S").replace(tzinfo=datetime.timezone.utc)
+    except (ValueError, TypeError):
+        return None
 
 
 def datetime_format_iso(value):
-    return datetime_format(value).isoformat()
+    try:
+        return datetime_format(value).isoformat()
+    except (ValueError, TypeError):
+        return None
 
 
 def datetime_utcnow_iso() -> str:
