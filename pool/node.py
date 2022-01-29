@@ -148,6 +148,7 @@ class NodeRpcClient(RpcClient):
         self.recent_signage_point_cache: LRUCache = LRUCache(30000)
         # Very short expire time to avoid reverted signage point or eos.
         self.sp_or_eos_cache_expire_time_secs = 2
+        self.update_blockchain_state_loop_task = None
 
         if self.args is not None and self.args.mode == "sim":
             self.load_test_data()

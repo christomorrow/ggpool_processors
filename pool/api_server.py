@@ -151,12 +151,10 @@ class ApiServer:
             launcher_id_bytes, authentication_token, self.authentication_token_timeout
         )
         if authentication_token_error is not None:
-            logging.info("Return 1")
             return authentication_token_error
 
         farmer_record: Dict = await self.store.get_farmer_login_record(launcher_id_bytes)
         if farmer_record is None:
-            logging.info("Return 2")
             return error_response(
                 ResponseErrorCode.FARMER_NOT_KNOWN, f"Farmer with launcher_id {launcher_id_bytes.hex()} unknown."
             )

@@ -57,7 +57,7 @@ class PoolService(pool.Pool):
 
     async def start(self):
         await super().start()
-        self.node = Node(self.blockchain_config, self.pool_config, self.constants, self.store)
+        self.node = Node(self.blockchain_config, self.pool_config, self.constants, self.store, self.args)
         self.wallet = Wallet(
             self.blockchain_config,
             self.pool_config,
@@ -97,7 +97,7 @@ class PoolService(pool.Pool):
                 await self.test.failed(error_msg)
 
     async def compute_pool_info_loop(self):
-        update_pool_summary_watch = StopWatch(mins=15, first_run=self.first_run)
+        update_pool_summary_watch = StopWatch(mins=15, first_run=True)
         update_public_info_watch = StopWatch(mins=15, first_run=True)
         exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=60, first_run=self.first_run)
         while not await exit_watcher.is_set():
