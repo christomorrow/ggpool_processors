@@ -1,5 +1,6 @@
 from abc import ABC, abstractmethod
 import asyncio
+import re
 from typing import Optional, Set, List, Tuple, Type
 import logging
 import traceback
@@ -54,7 +55,7 @@ class RpcPool:
             try:
                 if log_watch.expired():
                     num_connection = len([c for c in self.clients if c.is_synced()])
-                    ips = [c.ip_address for c in self.clients]
+                    ips = [hide_ip(c.ip_address) for c in self.clients]
                     logging.info(f"%s/%s server connected: {ips}", num_connection, len(self.clients))
 
                 available_ips = await self.store.get_rpc_client_ips(self.process_name, self.region)
@@ -121,3 +122,7 @@ class RpcPool:
 
     def __exit__(self, exc_type, exc, tb):
         pass
+
+
+def hide_ip(ip_address):
+  return 'xxx.xx.x.' + ip_address.split('.')[-1]
