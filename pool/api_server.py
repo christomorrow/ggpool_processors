@@ -164,7 +164,6 @@ class ApiServer:
             AuthenticationPayload("get_login", launcher_id_bytes, self.default_target_puzzle_hash, authentication_token)
         )
         if not AugSchemeMPL.verify(farmer_record.authentication_public_key, message, signature):
-            logging.info("Return 3")
             return error_response(
                 ResponseErrorCode.REQUEST_FAILED,
                 f"Failed to verify signature {signature} for launcher_id {launcher_id_bytes.hex()}.")
