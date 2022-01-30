@@ -30,6 +30,8 @@ async def create_table(loop, clear_table, db_name):
     await store.connect(loop=loop, db_name=db_name)
     async with store.pool() as (connection, cursor):
         if clear_table:
+            await cursor.execute("DROP TABLE IF EXISTS accounts;")
+
             await cursor.execute("DROP TABLE IF EXISTS farmers;")
             await cursor.execute("DROP TABLE IF EXISTS partials;")
             await cursor.execute("DROP TABLE IF EXISTS collected_coins;")
@@ -46,6 +48,23 @@ async def create_table(loop, clear_table, db_name):
             #await cursor.execute("DROP TABLE IF EXISTS pool_configs;")
             #await cursor.execute("DROP TABLE IF EXISTS promotions;")
             #await cursor.execute("DROP TABLE IF EXISTS notices;")
+
+        # Holds private account information for a launcher_id
+        await cursor.execute(
+            (
+                "CREATE TABLE IF NOT EXISTS accounts("
+                "launcher_id VARCHAR(100) NOT NULL,"
+                "alias VARCHAR(128),"
+                "email VARCHAR(128) PRIMARY KEY,"
+                "settings JSON DEFAULT ('{}'),"
+                # following fields are internal only
+                "salt VARCHAR(36),"
+                "password_hash VARCHAR(128),"
+                "created_on DATETIME,"
+                "last_modified DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,"
+            )
+        )
+
         # Holds farmer account information.
         await cursor.execute(
             (
@@ -331,8 +350,6 @@ def main():
         loop.run_until_complete(create_db(loop))
     elif args.function == 'simple_connect':
         loop.run_until_complete(simple_connect(loop, db_name=args.database))
-    elif args.function == 'create_sim_table':
-        loop.run_until_complete(create_sim_table(loop))
     else:
         loop.run_until_complete(locals()[args.function](loop))
 

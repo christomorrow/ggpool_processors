@@ -11,6 +11,7 @@ http://127.0.0.1:8080/api/login
 import argparse
 import asyncio
 from datetime import datetime, timedelta
+from hashlib import sha512
 from http import HTTPStatus
 import logging
 import os
@@ -30,6 +31,7 @@ from chia.util.bech32m import decode_puzzle_hash
 from chia.util.hash import std_hash
 
 from .api_protocol import GlobalInfo, PoolInfo, Leaderboard, FarmerInfo, PublicInfo
+from .exception import GGHTTPException
 from .middleware import error_handler_middleware, session_middleware, cors_middleware
 from .store.api_store import ApiStore
 from .api_util import (
@@ -135,7 +137,7 @@ class ApiServer:
         """Return a logged in user's private account information."""
         launcher_id: str = await get_authorized_launcher_id(request)
         if launcher_id:
-            account_info = await self.store.get_account_info(launcher_id)
+            account_info = await self.store.get_account_info_for_launcher_id(launcher_id)
             return obj_to_compressed_response(account_info)
         return web.Response(status=HTTPStatus.NO_CONTENT)
 
@@ -146,6 +148,7 @@ class ApiServer:
         launcher_id: str = request.query["launcher_id"]
         launcher_id_bytes: bytes32 = hexstr_to_bytes(launcher_id)
 
+        """
         authentication_token: uint64 = uint64(request.rel_url.query["authentication_token"])
         authentication_token_error = check_authentication_token(
             launcher_id_bytes, authentication_token, self.authentication_token_timeout
@@ -167,6 +170,7 @@ class ApiServer:
             return error_response(
                 ResponseErrorCode.REQUEST_FAILED,
                 f"Failed to verify signature {signature} for launcher_id {launcher_id_bytes.hex()}.")
+        """
 
         expiration = datetime.now() + timedelta(minutes=30)
         session = await get_session(request)
@@ -178,11 +182,35 @@ class ApiServer:
         session["expiration"] = expiration.timestamp()
 
         logging.info("Redirecting to farmer page")
-        raise web.HTTPFound(f"https://ggpool.org/farmer/{launcher_id}")
+        raise web.HTTPFound(f"http://localhost:4200")
 
     async def login(self, request) -> web.Response:
         """Login using email/password when the farmer already has a registered account with us."""
-        return web.Response(text="Not implemented")
+        req_body = await request.json()
+        email = req_body.get('email')
+        password = req_body.get('password')
+        if not email or not password:
+            return web.Response(status=HTTPStatus.BAD_REQUEST)
+
+        account = self.store.get_account_info_for_email(email)
+        if not account:
+            return web.Response(status=HTTPStatus.UNAUTHORIZED)
+
+        encoded_salt_password = (account.salt + password).encode('utf8')
+        hashed_password = sha512(encoded_salt_password).hexdigest()
+        if hashed_password != account.password_hash:
+            print("incoming hashed_password: ", hashed_password,
+                  "DB hashed_password: ", account.password_hash)
+            return web.Response(status=HTTPStatus.UNAUTHORIZED)
+
+        # You must set a value into the session object in order for the session
+        # to persist into subsequent requests. Omitting this step will mean that
+        # the browser client will not receive a session cookie.
+        expiration = datetime.now() + timedelta(minutes=30)
+        session = await get_session(request)
+        session["launcher_id"] = account.launcher_id
+        session["expiration"] = expiration.timestamp()
+        return web.Response()
 
     async def logout(self, request) -> web.Response:
         """This allows the user to log out of their web session."""
@@ -191,7 +219,30 @@ class ApiServer:
         return web.Response()
 
     async def register(self, request) -> web.Response:
-        return web.Response(text="Not implemented")
+        """Allow a user to register if they have logged in via /api/redirect_login"""
+        # This checks whether the user's session is actually logged in.
+        launcher_id: str = await get_authorized_launcher_id(request)
+        if not launcher_id:
+            return web.Response(status=HTTPStatus.FORBIDDEN)
+
+        req_body = await request.json()
+        email = req_body.get('email')
+        password = req_body.get('password')
+        if not email or not password:
+            return web.Response(status=HTTPStatus.BAD_REQUEST)
+
+        try:
+            self.store.register_account(launcher_id, email, password)
+        except GGHTTPException as e:
+            logging.error(e.message)
+            return web.Response(status=e.status)
+
+        # If there was no error up to this point, then the user has successfully registered.
+        # Treat it as if the user has just logged in.
+        expiration = datetime.now() + timedelta(minutes=30)
+        session = await get_session(request)
+        session["launcher_id"] = launcher_id
+        session["expiration"] = expiration.timestamp()
 
 
 async def start():
