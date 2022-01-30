@@ -8,7 +8,7 @@ from uuid import uuid4
 from aiocache import cached, Cache
 from blspy import G1Element
 
-from ..api_protocol import FarmerInfo, GlobalInfo, PublicInfo, AccountInfoPrivate
+from ..api_protocol import FarmerInfo, GlobalInfo, PublicInfo, AccountInfo
 from .pool_store import PoolStore
 from .. import api_protocol
 from ..exception import GGHTTPException
@@ -84,7 +84,7 @@ class ApiStore(PoolStore):
             return None
 
     @cached(ttl=60, cache=Cache.MEMORY)
-    async def get_account_info_for_launcher_id(self, launcher_id: str) -> AccountInfoPrivate:
+    async def get_account_info_for_launcher_id(self, launcher_id: str) -> AccountInfo:
         # TODO: Check for possibility of SQL injection because aiomysql doesn't have prepared statements
         # We might need to sanitize the user input
         async with self.pool() as (connection, cursor):
@@ -95,7 +95,7 @@ class ApiStore(PoolStore):
             row = await cursor.fetchone()
             if not row:
                 return None
-            account = AccountInfoPrivate()
+            account = AccountInfo()
             account.launcher_id = row[0]
             account.alias = row[1]
             account.email = row[2]
@@ -107,7 +107,7 @@ class ApiStore(PoolStore):
             return account
 
     @cached(ttl=60, cache=Cache.MEMORY)
-    async def get_account_info_for_email(self, email: str) -> AccountInfoPrivate:
+    async def get_account_info_for_email(self, email: str) -> AccountInfo:
         # TODO: Check for possibility of SQL injection because aiomysql doesn't have prepared statements
         # We might need to sanitize the user input
         async with self.pool() as (connection, cursor):
@@ -118,7 +118,7 @@ class ApiStore(PoolStore):
             row = await cursor.fetchone()
             if not row:
                 return None
-            account = AccountInfoPrivate()
+            account = AccountInfo()
             account.launcher_id = row[0]
             account.alias = row[1]
             account.email = row[2]

@@ -123,22 +123,24 @@ class Leaderboard:
 
     leaders: List[Leader] = field(default_factory=list)
 
-@dataclass_json
-@dataclass
-class AccountInfoPublic:
-    """Public account data."""
-    launcher_id: str = ""
-    alias: str = ""
-    email: str = ""
-    settings: dict = field(default_factory=dict)
 
-# Calling .to_json() on this class excludes its own fields
-class AccountInfoPrivate(AccountInfoPublic):
+class AccountInfoPrivate:
     """Private account data."""
     salt: str = ""
     password_hash: str = ""
     created_on: str = ""
     last_modified: str = ""
+
+
+# Calling .to_json() on this class excludes fields from AccountInfoPrivate
+@dataclass_json
+@dataclass
+class AccountInfo:
+    """Public account data."""
+    launcher_id: str = ""
+    alias: str = ""
+    email: str = ""
+    settings: dict = field(default_factory=dict)
 
 
 @dataclass_json
