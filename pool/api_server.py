@@ -196,11 +196,11 @@ class ApiServer:
         if not account:
             return web.Response(status=HTTPStatus.UNAUTHORIZED)
 
-        encoded_salt_password = (account.salt + password).encode('utf8')
-        hashed_password = sha512(encoded_salt_password).hexdigest()
-        if hashed_password != account.password_hash:
-            print("incoming hashed_password: ", hashed_password,
-                  "DB hashed_password: ", account.password_hash)
+        salted_password = (account.salt + password).encode('utf8')
+        password_hash = sha512(salted_password).hexdigest()
+        if password_hash != account.password_hash:
+            print("incoming password_hash: ", password_hash,
+                  "DB password_hash: ", account.password_hash)
             return web.Response(status=HTTPStatus.UNAUTHORIZED)
 
         # You must set a value into the session object in order for the session

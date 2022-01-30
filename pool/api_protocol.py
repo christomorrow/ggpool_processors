@@ -135,7 +135,7 @@ class AccountInfoPrivate:
 # Calling .to_json() on this class excludes fields from AccountInfoPrivate
 @dataclass_json
 @dataclass
-class AccountInfo:
+class AccountInfo(AccountInfoPrivate):
     """Public account data."""
     launcher_id: str = ""
     alias: str = ""

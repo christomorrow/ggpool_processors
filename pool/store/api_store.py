@@ -143,8 +143,8 @@ class ApiStore(PoolStore):
                                   status=HTTPStatus.CONFLICT)
 
         salt = str(uuid4())
-        encoded_salt_pw = (salt + password).encode('utf8')
-        password_hash = sha512(encoded_salt_pw).hexdigest()
+        salted_password = (salt + password).encode('utf8')
+        password_hash = sha512(salted_password).hexdigest()
 
         async with self.pool() as (connection, cursor):
             await cursor.execute(
