@@ -97,8 +97,8 @@ class PoolService(pool.Pool):
                 await self.test.failed(error_msg)
 
     async def compute_pool_info_loop(self):
-        update_pool_summary_watch = StopWatch(mins=15, first_run=True)
-        update_public_info_watch = StopWatch(mins=15, first_run=True)
+        update_pool_summary_watch = StopWatch(mins=10, first_run=True)
+        update_public_info_watch = StopWatch(mins=10, first_run=True)
         exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=60, first_run=self.first_run)
         while not await exit_watcher.is_set():
             try:
@@ -304,12 +304,8 @@ class PoolService(pool.Pool):
 
     def add_harvester_plot_size(self, harvester):
         # Wait for more data points before calculating estimated plot size.
-        if len(harvester.partials) < 3:
-            harvester.plot_size = 0
-            return
-        if not harvester.plot_sizes:
-            harvester.plot_sizes.append(
-                FarmerInfo.Harvester.PlotSize(datetime_utcnow_iso(), harvester.plot_size))
+        if len(harvester.partials) < 3 or not harvester.plot_sizes:
+            harvester.plot_sizes.append(FarmerInfo.Harvester.PlotSize(datetime_utcnow_iso(), 0))
             return
 
         start_date = dateutil_parser.parse(harvester.plot_sizes[-1].date) + timedelta(minutes=10)
@@ -317,10 +313,15 @@ class PoolService(pool.Pool):
         end_bucket = get_time_bucket(datetime_utcnow() + timedelta(minutes=10), 10)
         for i in range(start_bucket, end_bucket):
             partials = [p for p in harvester.partials if within_12_hour_ago(p.date, start_date)]
+            if len(partials) < 3:
+                harvester.plot_sizes.append(FarmerInfo.Harvester.PlotSize(datetime_utcnow_iso(), 0))
+                return
+
             # Edge cases or simulation run where two partials has the same timestamp.
-            time_period_secs = max(difference_secs(partials[0].date, partials[-1].date), 1)
+            time_period_secs = max(difference_secs(partials[0].date, partials[-1].date), 10)
             total_point = sum(p.point for p in partials)
             plot_size = calculate_farmer_netspace(total_point, time_period_secs)
+
             harvester.plot_sizes.append(
                 FarmerInfo.Harvester.PlotSize(datetime_format_iso(start_date), plot_size))
             start_date += timedelta(minutes=10)
@@ -400,9 +401,11 @@ class PoolService(pool.Pool):
             self.update_weekly_pot(promo, payout_amount, len(qualified_farmers))
 
             today = datetime_utcnow()
-            if not promo or promo.payout_day != calendar.day_name[today.weekday()].lower():
+            if not promo:
                 return
             if promo.triggered_date and promo.triggered_date.date() == today.date():
+                return
+            if promo.payout_day != "daily" and promo.payout_day != calendar.day_name[today.weekday()].lower():
                 return
 
             logging.debug("payout_amount %s", payout_amount)
@@ -434,18 +437,22 @@ class PoolService(pool.Pool):
         return payout_amount, qualified_farmers
 
     def update_weekly_pot(self, promo, payout_amount, num_qualified_farmer):
-        DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
+        DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday', 'daily']
         weekly_pot = GlobalInfo.WeeklyPot()
         if promo:
             if promo.payout_day in DAYS:
-                weekly_pot.payout_day = promo.payout_day
+                if promo.payout_day == "daily":
+                    next_day = (datetime_utcnow().weekday() + 1) % 7
+                    weekly_pot.payout_day = calendar.day_name[next_day].lower()
+                else:
+                    weekly_pot.payout_day = promo.payout_day
                 weekly_pot.pot_amount = promo.pot_amount
                 weekly_pot.payout_amount = payout_amount
                 weekly_pot.min_payout_tib = WEEKLY_PAYOUT_PROMO_MIN_TIB
                 weekly_pot.num_farmers = num_qualified_farmer
             else:
                 weekly_pot.payout_day = None
-                logging.error('Unexpected promo payout day.')
+                logging.error("Unexpected promo payout day.")
         self.weekly_pot = weekly_pot
 
 
