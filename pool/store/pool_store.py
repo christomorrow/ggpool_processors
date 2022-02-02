@@ -721,7 +721,7 @@ class PoolStore(MysqlStore):
         async with self.pool(aiomysql.DictCursor) as (connection, cursor):
             await cursor.execute(
                 "SELECT (SELECT COUNT(*) FROM farmers WHERE is_pool_member=1 AND points > 0) AS farmer_online,"
-                "(SELECT COUNT(*) FROM collected_coins WHERE timestamp > now() - interval 1 DAY) as block_farmed_day")
+                "(SELECT COUNT(*) FROM collected_coins WHERE timestamp > now() - interval 1 DAY AND is_confirmed=1) as block_farmed_day")
             return await cursor.fetchone()
 
     async def get_recent_farmed_blocks(self):
@@ -732,7 +732,7 @@ class PoolStore(MysqlStore):
         async with self.pool() as (connection, cursor):
             await cursor.execute(
                 "SELECT confirmed_block, coin_hash, launcher_id, is_confirmed, timestamp "
-                "FROM collected_coins ORDER BY timestamp DESC LIMIT 25")
+                "FROM collected_coins WHERE is_confirmed=1 ORDER BY timestamp DESC LIMIT 25")
             rows = await cursor.fetchall()
             farmed_blocks = []
             for row in rows:

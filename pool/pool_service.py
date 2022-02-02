@@ -178,7 +178,7 @@ class PoolService(pool.Pool):
         region_labels = {
             "us": "Americas",
             "asia": "Asia",
-            "euro": "Europe"
+            "eu": "Europe"
         }
         plot_sizes = {}
         for region, label in region_labels.items():
