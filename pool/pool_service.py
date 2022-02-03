@@ -211,16 +211,32 @@ class PoolService(pool.Pool):
 
         # Updated by update_pool_summary() with low frequency queries.
         pool_info.farmer_online = pool_data.get("farmer_online")
-        pool_info.block_farmed_day = pool_data.get("block_farmed_day")
-
-        if (not pool_info.total_farmed_blocks or
-            not within_24_hour(pool_info.total_farmed_blocks[-1].date)):
-            pool_info.total_farmed_blocks.append(
-                PoolInfo.TotalFarmedBlock(datetime_utcnow_iso(), pool_info.block_farmed_day))
-            pool_info.total_farmed_blocks = pool_info.total_farmed_blocks[-30:]  # Keep latest 30 days.
 
         # We always get the latest data here for freqent fresh farmed block data.
         pool_info.farmed_blocks = await self.store.get_recent_farmed_blocks()
+
+        # Create list of last 30 days total number of blocks found per day.
+        total_blocks_map = {}
+        for block in pool_info.farmed_blocks:
+            date_iso = dateutil_parser.parse(block.date).date().isoformat()
+            if date_iso in total_blocks_map:
+                total_blocks_map[date_iso] += 1
+            else:
+                total_blocks_map[date_iso] = 1
+
+        pool_info.total_farmed_blocks = []
+        start_date = datetime_utcnow()
+        for i in range(30):
+            date_iso = start_date.date().isoformat()
+            if date_iso in total_blocks_map:
+                pool_info.total_farmed_blocks.append(PoolInfo.TotalFarmedBlock(date_iso, total_blocks_map[date_iso]))
+            else:
+                pool_info.total_farmed_blocks.append(PoolInfo.TotalFarmedBlock(date_iso, 0))
+            start_date = start_date - timedelta(days=1)
+        pool_info.total_farmed_blocks.reverse()
+
+        # Finally trim blocks.
+        pool_info.farmed_blocks = pool_info.farmed_blocks[-50:]
 
         netspace = pool_data.get("Netspace")
         if netspace.size:
