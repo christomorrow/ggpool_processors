@@ -79,7 +79,8 @@ async def create_table(loop, clear_table, db_name):
                 "block_reward JSON DEFAULT ('{}'),"
                 "statistics BLOB,"
                 "found_block JSON DEFAULT ('{}'),"
-                "region VARCHAR(16)"
+                "region VARCHAR(16),"
+                "point_batch_id bigint"
                 ")"
             )
         )

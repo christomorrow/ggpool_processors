@@ -273,9 +273,16 @@ class PoolStore(MysqlStore):
             await connection.commit()
 
     async def update_farmer_points(self, farmer_to_points: Dict):
-        data = [(point, launcher_id) for launcher_id, point in farmer_to_points.items()]
-        await self.execute_multi(
-            "UPDATE farmers SET points=%s WHERE launcher_id=%s", data)
+        now = int(time.time())
+        data = [(point, now, launcher_id) for launcher_id, point in farmer_to_points.items()]
+        if data:
+            await self.execute_multi(
+                "UPDATE farmers SET points=%s, point_batch_id=%s WHERE launcher_id=%s", data)
+
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                "UPDATE farmers SET points=0 WHERE point_batch_id!=%s AND points > 0", now)
+            await connection.commit()
 
     async def add_pending_point_partials(self, pending_partials):
         data = []

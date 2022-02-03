@@ -227,6 +227,8 @@ class PoolService(pool.Pool):
             if pool_info.pool_netspaces:
                 if netspace.new_day(pool_info.pool_netspaces[-1]):
                     pool_info.pool_netspaces.append(netspace)
+                else:
+                    pool_info.pool_netspaces[-1] = netspace
             else:
                 pool_info.pool_netspaces.append(netspace)
             pool_info.pool_netspaces = pool_info.pool_netspaces[-30:]  # Keep latest 30 days.
@@ -304,8 +306,9 @@ class PoolService(pool.Pool):
 
     def add_harvester_plot_size(self, harvester):
         # Wait for more data points before calculating estimated plot size.
+        now_iso = datetime_utcnow_iso()
         if len(harvester.partials) < 3 or not harvester.plot_sizes:
-            harvester.plot_sizes.append(FarmerInfo.Harvester.PlotSize(datetime_utcnow_iso(), 0))
+            harvester.plot_sizes.append(FarmerInfo.Harvester.PlotSize(now_iso, 0))
             return
 
         start_date = dateutil_parser.parse(harvester.plot_sizes[-1].date) + timedelta(minutes=10)
@@ -314,11 +317,11 @@ class PoolService(pool.Pool):
         for i in range(start_bucket, end_bucket):
             partials = [p for p in harvester.partials if within_12_hour_ago(p.date, start_date)]
             if len(partials) < 3:
-                harvester.plot_sizes.append(FarmerInfo.Harvester.PlotSize(datetime_utcnow_iso(), 0))
+                harvester.plot_sizes.append(FarmerInfo.Harvester.PlotSize(now_iso, 0))
                 return
 
             # Edge cases or simulation run where two partials has the same timestamp.
-            time_period_secs = max(difference_secs(partials[0].date, partials[-1].date), 10)
+            time_period_secs = max(difference_secs(partials[0].date, now_iso), 10)
             total_point = sum(p.point for p in partials)
             plot_size = calculate_farmer_netspace(total_point, time_period_secs)
 
