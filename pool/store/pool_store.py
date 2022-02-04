@@ -101,7 +101,7 @@ class PoolStore(MysqlStore):
             )
             await connection.commit()
 
-    @cached(ttl=60, cache=Cache.MEMORY)
+    @cached(ttl=10, cache=Cache.MEMORY)
     async def get_farmer_record(self, launcher_id: bytes32) -> Optional[FarmerRecord]:
         async with self.pool() as (connection, cursor):
             await cursor.execute(
