@@ -574,7 +574,6 @@ class PoolServer(Pool):
                 farmer_dict["payout_instructions"] = request.payload.payout_instructions
                 if launcher_id in self.farmer_update_blocked:
                     logging.warning("Cannot update farmer payout_instructions yet: %s", launcher_id)
-                    return error_dict(PoolErrorCode.REQUEST_FAILED, f"Cannot update farmer yet.")
 
         if request.payload.suggested_difficulty is not None:
             is_new_value = (
@@ -586,13 +585,13 @@ class PoolServer(Pool):
             if is_new_value:
                 if launcher_id in self.farmer_update_blocked:
                     farmer_dict["difficulty"] = farmer_record.difficulty
+                    logging.warning("Cannot update farmer difficulty yet: %s", launcher_id)
                 else:
                     farmer_dict["difficulty"] = request.payload.suggested_difficulty
 
         farmer_dict["region"] = self.region
 
         if launcher_id in self.farmer_update_blocked:
-            logging.warning("Cannot update farmer yet: %s", launcher_id)
             return response_dict
 
         async def update_farmer_later():
