@@ -89,8 +89,10 @@ class ApiStore(PoolStore):
         # We might need to sanitize the user input
         async with self.pool() as (connection, cursor):
             await cursor.execute(
-                ("SELECT launcher_id, alias, email, settings, salt, password_hash, created_on, last_modified ",)
-                ("FROM accounts WHERE launcher_id=%s", launcher_id)
+                (
+                    "SELECT launcher_id, alias, email, settings, salt, password_hash, created_on, last_modified "
+                    "FROM accounts WHERE launcher_id=%s"
+                ), launcher_id
             )
             row = await cursor.fetchone()
             if not row:
@@ -112,8 +114,10 @@ class ApiStore(PoolStore):
         # We might need to sanitize the user input
         async with self.pool() as (connection, cursor):
             await cursor.execute(
-                ("SELECT launcher_id, alias, email, settings, salt, password_hash, created_on, last_modified ",)
-                ("FROM accounts WHERE email=%s", email)
+                (
+                    "SELECT launcher_id, alias, email, settings, salt, password_hash, created_on, last_modified "
+                    "FROM accounts WHERE email=%s"
+                ), email
             )
             row = await cursor.fetchone()
             if not row:
