@@ -229,20 +229,22 @@ class PoolStore(MysqlStore):
             await connection.commit()
             return batch_id
 
-    async def update_payment_status(self, payment_targets: List, is_confirmed: bool, transaction: TransactionRecord):
+    async def update_payment_status(self, payment_targets: List, transaction: TransactionRecord):
         async with self.pool() as (connection, cursor):
             batch_id = payment_targets[0].get("batch_id")
             pool_fee_id = payment_targets[0].get("pool_fee_id")
+            confirmed_at_height = str(transaction.confirmed_at_height)
+            coin_hash = transaction.additions[0].parent_coin_info.hex()
             if batch_id:
                 await cursor.execute(
-                    "UPDATE payouts SET is_confirmed=%s, confirmed_block=%s, coin_hash=%s WHERE batch_id=%s",
-                    (int(is_confirmed), str(transaction.confirmed_at_height),
-                    transaction.to_puzzle_hash.hex(), batch_id))
+                    "UPDATE payouts SET is_confirmed=1, confirmed_block=%s, coin_hash=%s WHERE batch_id=%s",
+                    (confirmed_at_height, coin_hash, batch_id))
+
             elif pool_fee_id:
                 await cursor.execute(
-                    "UPDATE pool_fee_payouts SET is_confirmed=%s, confirmed_block=%s, coin_hash=%s "
-                    "WHERE id=%s", (int(is_confirmed), str(transaction.confirmed_at_height),
-                    transaction.to_puzzle_hash.hex(), pool_fee_id))
+                    "UPDATE pool_fee_payouts SET is_confirmed=1, confirmed_block=%s, coin_hash=%s "
+                    "WHERE id=%s", (int(is_confirmed), confirmed_at_height,
+                    coin_hash, pool_fee_id))
 
     async def update_failed_payment_status(self, payment_targets: List):
         async with self.pool() as (connection, cursor):
@@ -636,19 +638,21 @@ class PoolStore(MysqlStore):
                 if not rows:
                     return farmers, row_dict,
                 for row in rows:
-                    statistics_json = (gzip.decompress(row["statistics"]).decode('utf-8')
-                                       if row["statistics"] else "{}")
-                    farmer = FarmerInfo.from_json(statistics_json)
-                    farmer.launcher_id = row["launcher_id"]
-                    farmer.points = int(row["points"])
-                    farmer.is_pool_member = bool(row["is_pool_member"])
-                    farmer.xch = uint64(row["xch"]) / (10 ** 12)
-                    farmer.date = datetime_format_iso(row["timestamp"])
-                    farmer.total_paid_xch = uint64(row["total_paid_xch"]) / (10 ** 12)
-                    farmer.num_found_block = int(row["num_found_block"])
-                    farmer.alias = row["alias"]
-                    farmers.append(farmer)
-                    row_dict[farmer.launcher_id] = row
+                    try:
+                        statistics_json = (gzip.decompress(row["statistics"]).decode('utf-8') if row["statistics"] else "{}")
+                        farmer = FarmerInfo.from_json(statistics_json)
+                        farmer.launcher_id = row["launcher_id"]
+                        farmer.points = int(row["points"])
+                        farmer.is_pool_member = bool(row["is_pool_member"])
+                        farmer.xch = uint64(row["xch"]) / (10 ** 12)
+                        farmer.date = datetime_format_iso(row["timestamp"])
+                        farmer.total_paid_xch = uint64(row["total_paid_xch"]) / (10 ** 12)
+                        farmer.num_found_block = int(row["num_found_block"])
+                        farmer.alias = row["alias"]
+                        farmers.append(farmer)
+                        row_dict[farmer.launcher_id] = row
+                    except Exception as e:
+                        logging.error("EOFError: %s %s" % (row["launcher_id"], e))
                 chunk_index += chunk_size
 
     async def update_farmer_statistics(self, farmer_infos: List[FarmerInfo], farmer_discounts: Dict):

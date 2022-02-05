@@ -223,15 +223,14 @@ class PaymentProcessor(pool.Pool):
                     await self.stat.add("submit_payment_loop.get_transaction", start_time, count=len(payment_targets))
                     await asyncio.sleep(10)
 
-                await self.store.update_payment_status(payment_targets, True, transaction)
+                await self.store.update_payment_status(payment_targets, transaction)
                 logging.info("Successfully confirmed %s payments.", len(payment_targets))
                 await self.test.passed()
 
             except Exception as e:
                 # TODO(pool): retry transaction if failed.
-                # TODO: change update_payment_status to custom update_failed_payment_status
                 if payment_targets:
-                    await self.store.update_payment_status(payment_targets, False)
+                    await self.store.update_failed_payment_status(payment_targets)
                 error_msg = self.print_loop_error(e)
                 await self.test.failed(error_msg)
 
