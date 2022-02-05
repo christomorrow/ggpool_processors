@@ -60,8 +60,8 @@ async def create_table(loop, clear_table, db_name):
                 # following fields are internal only
                 "salt VARCHAR(36),"
                 "password_hash VARCHAR(128),"
-                "created_on DATETIME,"
-                "last_modified DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,"
+                "created_on DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,"
+                "last_modified DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,"
             )
         )
 

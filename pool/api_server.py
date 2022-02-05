@@ -31,7 +31,7 @@ from chia.util.bech32m import decode_puzzle_hash
 from chia.util.hash import std_hash
 
 from .api_protocol import GlobalInfo, PoolInfo, Leaderboard, FarmerInfo, PublicInfo
-from .exception import GGHTTPException
+from .exception import GGStatusException
 from .middleware import error_handler_middleware, session_middleware, cors_middleware
 from .store.api_store import ApiStore
 from .api_util import (
@@ -172,6 +172,7 @@ class ApiServer:
                 f"Failed to verify signature {signature} for launcher_id {launcher_id_bytes.hex()}.")
         """
 
+        self.store.create_unregistered_account(launcher_id)
         expiration = datetime.now() + timedelta(minutes=30)
         session = await get_session(request)
 
@@ -233,7 +234,7 @@ class ApiServer:
 
         try:
             self.store.register_account(launcher_id, email, password)
-        except GGHTTPException as e:
+        except GGStatusException as e:
             logging.error(e.message)
             return web.Response(status=e.status)
 

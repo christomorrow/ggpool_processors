@@ -133,10 +133,19 @@ class ApiStore(PoolStore):
             account.last_modified = row[7]
             return account
 
+    async def create_unregistered_account(self, launcher_id: str):
+        """Create an account with only the launcher_id if no entry exists."""
+        account = await self.get_account_info_for_launcher_id(launcher_id)
+        if account:
+            return
+        async with self.pool() as (connection, cursor):
+            await cursor.execute("INSERT INTO account (launcher_id) VALUES (%s)", launcher_id)
+
+
     async def register_account(self, launcher_id: str, email: str, password: str):
         # TODO: Check for possibility of SQL injection because aiomysql doesn't have prepared statements
         # We might need to sanitize the user input
-        account = self.get_account_info_for_launcher_id(launcher_id)
+        account = await self.get_account_info_for_launcher_id(launcher_id)
         if not account:
             # This should never happen. When someone pasted their login URL and hits our /api/redirect_login
             # API, we will immediately insert an entry into the `account` table with the launcher_id.
