@@ -98,7 +98,8 @@ async def create_table(loop, clear_table, db_name):
                 "block_reward JSON DEFAULT ('{}'),"
                 "statistics BLOB,"
                 "found_block JSON DEFAULT ('{}'),"
-                "region VARCHAR(16)"
+                "region VARCHAR(16),"
+                "point_batch_id bigint"
                 ")"
             )
         )
@@ -249,8 +250,6 @@ async def create_table(loop, clear_table, db_name):
         )
         await cursor.execute(
             "INSERT IGNORE INTO pool_data (name, value) VALUES('farmer_online', '0')")
-        await cursor.execute(
-            "INSERT IGNORE INTO pool_data (name, value) VALUES('block_farmed_day', '0')")
         await cursor.execute(
             "INSERT IGNORE INTO pool_data (name, value) VALUES('pool_point', '0')")
         await cursor.execute(

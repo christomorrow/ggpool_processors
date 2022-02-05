@@ -97,8 +97,8 @@ class PoolService(pool.Pool):
                 await self.test.failed(error_msg)
 
     async def compute_pool_info_loop(self):
-        update_pool_summary_watch = StopWatch(mins=15, first_run=True)
-        update_public_info_watch = StopWatch(mins=15, first_run=True)
+        update_pool_summary_watch = StopWatch(mins=10, first_run=True)
+        update_public_info_watch = StopWatch(mins=10, first_run=True)
         exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=60, first_run=self.first_run)
         while not await exit_watcher.is_set():
             try:
@@ -178,7 +178,7 @@ class PoolService(pool.Pool):
         region_labels = {
             "us": "Americas",
             "asia": "Asia",
-            "euro": "Europe"
+            "eu": "Europe"
         }
         plot_sizes = {}
         for region, label in region_labels.items():
@@ -211,22 +211,40 @@ class PoolService(pool.Pool):
 
         # Updated by update_pool_summary() with low frequency queries.
         pool_info.farmer_online = pool_data.get("farmer_online")
-        pool_info.block_farmed_day = pool_data.get("block_farmed_day")
-
-        if (not pool_info.total_farmed_blocks or
-            not within_24_hour(pool_info.total_farmed_blocks[-1].date)):
-            pool_info.total_farmed_blocks.append(
-                PoolInfo.TotalFarmedBlock(datetime_utcnow_iso(), pool_info.block_farmed_day))
-            pool_info.total_farmed_blocks = pool_info.total_farmed_blocks[-30:]  # Keep latest 30 days.
 
         # We always get the latest data here for freqent fresh farmed block data.
         pool_info.farmed_blocks = await self.store.get_recent_farmed_blocks()
+
+        # Create list of last 30 days total number of blocks found per day.
+        total_blocks_map = {}
+        for block in pool_info.farmed_blocks:
+            date_iso = dateutil_parser.parse(block.date).date().isoformat()
+            if date_iso in total_blocks_map:
+                total_blocks_map[date_iso] += 1
+            else:
+                total_blocks_map[date_iso] = 1
+
+        pool_info.total_farmed_blocks = []
+        start_date = datetime_utcnow()
+        for i in range(30):
+            date_iso = start_date.date().isoformat()
+            if date_iso in total_blocks_map:
+                pool_info.total_farmed_blocks.append(PoolInfo.TotalFarmedBlock(date_iso, total_blocks_map[date_iso]))
+            else:
+                pool_info.total_farmed_blocks.append(PoolInfo.TotalFarmedBlock(date_iso, 0))
+            start_date = start_date - timedelta(days=1)
+        pool_info.total_farmed_blocks.reverse()
+
+        # Finally trim blocks.
+        pool_info.farmed_blocks = pool_info.farmed_blocks[-50:]
 
         netspace = pool_data.get("Netspace")
         if netspace.size:
             if pool_info.pool_netspaces:
                 if netspace.new_day(pool_info.pool_netspaces[-1]):
                     pool_info.pool_netspaces.append(netspace)
+                else:
+                    pool_info.pool_netspaces[-1] = netspace
             else:
                 pool_info.pool_netspaces.append(netspace)
             pool_info.pool_netspaces = pool_info.pool_netspaces[-30:]  # Keep latest 30 days.
@@ -304,12 +322,9 @@ class PoolService(pool.Pool):
 
     def add_harvester_plot_size(self, harvester):
         # Wait for more data points before calculating estimated plot size.
-        if len(harvester.partials) < 3:
-            harvester.plot_size = 0
-            return
-        if not harvester.plot_sizes:
-            harvester.plot_sizes.append(
-                FarmerInfo.Harvester.PlotSize(datetime_utcnow_iso(), harvester.plot_size))
+        now_iso = datetime_utcnow_iso()
+        if len(harvester.partials) < 3 or not harvester.plot_sizes:
+            harvester.plot_sizes.append(FarmerInfo.Harvester.PlotSize(now_iso, 0))
             return
 
         start_date = dateutil_parser.parse(harvester.plot_sizes[-1].date) + timedelta(minutes=10)
@@ -317,10 +332,15 @@ class PoolService(pool.Pool):
         end_bucket = get_time_bucket(datetime_utcnow() + timedelta(minutes=10), 10)
         for i in range(start_bucket, end_bucket):
             partials = [p for p in harvester.partials if within_12_hour_ago(p.date, start_date)]
+            if len(partials) < 3:
+                harvester.plot_sizes.append(FarmerInfo.Harvester.PlotSize(now_iso, 0))
+                return
+
             # Edge cases or simulation run where two partials has the same timestamp.
-            time_period_secs = max(difference_secs(partials[0].date, partials[-1].date), 1)
+            time_period_secs = max(difference_secs(partials[0].date, now_iso), 10)
             total_point = sum(p.point for p in partials)
             plot_size = calculate_farmer_netspace(total_point, time_period_secs)
+
             harvester.plot_sizes.append(
                 FarmerInfo.Harvester.PlotSize(datetime_format_iso(start_date), plot_size))
             start_date += timedelta(minutes=10)
@@ -400,9 +420,11 @@ class PoolService(pool.Pool):
             self.update_weekly_pot(promo, payout_amount, len(qualified_farmers))
 
             today = datetime_utcnow()
-            if not promo or promo.payout_day != calendar.day_name[today.weekday()].lower():
+            if not promo:
                 return
             if promo.triggered_date and promo.triggered_date.date() == today.date():
+                return
+            if promo.payout_day != "daily" and promo.payout_day != calendar.day_name[today.weekday()].lower():
                 return
 
             logging.debug("payout_amount %s", payout_amount)
@@ -434,18 +456,22 @@ class PoolService(pool.Pool):
         return payout_amount, qualified_farmers
 
     def update_weekly_pot(self, promo, payout_amount, num_qualified_farmer):
-        DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
+        DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday', 'daily']
         weekly_pot = GlobalInfo.WeeklyPot()
         if promo:
             if promo.payout_day in DAYS:
-                weekly_pot.payout_day = promo.payout_day
+                if promo.payout_day == "daily":
+                    next_day = (datetime_utcnow().weekday() + 1) % 7
+                    weekly_pot.payout_day = calendar.day_name[next_day].lower()
+                else:
+                    weekly_pot.payout_day = promo.payout_day
                 weekly_pot.pot_amount = promo.pot_amount
                 weekly_pot.payout_amount = payout_amount
                 weekly_pot.min_payout_tib = WEEKLY_PAYOUT_PROMO_MIN_TIB
                 weekly_pot.num_farmers = num_qualified_farmer
             else:
                 weekly_pot.payout_day = None
-                logging.error('Unexpected promo payout day.')
+                logging.error("Unexpected promo payout day.")
         self.weekly_pot = weekly_pot
 
 

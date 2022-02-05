@@ -101,7 +101,7 @@ class PoolStore(MysqlStore):
             )
             await connection.commit()
 
-    @cached(ttl=60, cache=Cache.MEMORY)
+    @cached(ttl=10, cache=Cache.MEMORY)
     async def get_farmer_record(self, launcher_id: bytes32) -> Optional[FarmerRecord]:
         async with self.pool() as (connection, cursor):
             await cursor.execute(
@@ -273,9 +273,16 @@ class PoolStore(MysqlStore):
             await connection.commit()
 
     async def update_farmer_points(self, farmer_to_points: Dict):
-        data = [(point, launcher_id) for launcher_id, point in farmer_to_points.items()]
-        await self.execute_multi(
-            "UPDATE farmers SET points=%s WHERE launcher_id=%s", data)
+        now = int(time.time())
+        data = [(point, now, launcher_id) for launcher_id, point in farmer_to_points.items()]
+        if data:
+            await self.execute_multi(
+                "UPDATE farmers SET points=%s, point_batch_id=%s WHERE launcher_id=%s", data)
+
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(
+                "UPDATE farmers SET points=0 WHERE point_batch_id!=%s AND points > 0", now)
+            await connection.commit()
 
     async def add_pending_point_partials(self, pending_partials):
         data = []
@@ -720,8 +727,7 @@ class PoolStore(MysqlStore):
     async def get_pool_summary(self):
         async with self.pool(aiomysql.DictCursor) as (connection, cursor):
             await cursor.execute(
-                "SELECT (SELECT COUNT(*) FROM farmers WHERE is_pool_member=1 AND points > 0) AS farmer_online,"
-                "(SELECT COUNT(*) FROM collected_coins WHERE timestamp > now() - interval 1 DAY) as block_farmed_day")
+                "SELECT (SELECT COUNT(*) FROM farmers WHERE is_pool_member=1 AND points > 0) AS farmer_online")
             return await cursor.fetchone()
 
     async def get_recent_farmed_blocks(self):
@@ -732,7 +738,7 @@ class PoolStore(MysqlStore):
         async with self.pool() as (connection, cursor):
             await cursor.execute(
                 "SELECT confirmed_block, coin_hash, launcher_id, is_confirmed, timestamp "
-                "FROM collected_coins ORDER BY timestamp DESC LIMIT 25")
+                "FROM collected_coins WHERE timestamp > now() - interval 30 DAY AND is_confirmed=1 ORDER BY timestamp DESC")
             rows = await cursor.fetchall()
             farmed_blocks = []
             for row in rows:

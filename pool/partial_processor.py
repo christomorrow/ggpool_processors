@@ -250,14 +250,11 @@ class PartialProcessor(pool.Pool):
             error_msg = self.print_loop_error(e)
             await self.test.failed(error_msg)
 
-    async def get_point_sum_and_update_partials(self, has_coin_to_distribute: bool):
+    async def get_point_sum_and_update_partials(self):
         """For all partials, move partial time window over and return the point sums."""
         # If there's no coin to distribute, keep all farmer points up to now;
         # otherwise keep points within |partial_window_time_secs| window.
-        if has_coin_to_distribute:
-            start_window_time = time.time() - self.partial_window_time_secs
-        else:
-            start_window_time = 0
+        start_window_time = time.time() - self.partial_window_time_secs
         point_sum_dict = {}
         total_point = 0
         for launcher_id in self.all_farmer_partials:
@@ -296,8 +293,7 @@ class PartialProcessor(pool.Pool):
                 coin = await self.store.get_collected_coin()
 
                 # Always call to update points despite coin or no coin.
-                point_sum_dict, total_point = await self.get_point_sum_and_update_partials(
-                    coin is not None)
+                point_sum_dict, total_point = await self.get_point_sum_and_update_partials()
 
                 if not coin:
                     logging.debug(f"No coin to distribute: Skipping payout.")

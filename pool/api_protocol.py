@@ -19,7 +19,7 @@ class BaseData:
 
     def new_day(self, other):
         diff = dateutil_parser.parse(self.date) - dateutil_parser.parse(other.date)
-        return diff.days > 0
+        return diff.days != 0
 
 
 @dataclass_json

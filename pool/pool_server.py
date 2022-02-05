@@ -522,10 +522,6 @@ class PoolServer(Pool):
         launcher_id = request.payload.launcher_id
         # First check if this launcher_id is currently blocked for farmer updates, if so there is no reason to validate
         # all the stuff below
-        if launcher_id in self.farmer_update_blocked:
-            error_msg = f"Cannot update farmer yet."
-            await self.test.warning(error_msg)
-            return error_dict(PoolErrorCode.REQUEST_FAILED, error_msg)
         farmer_record: Optional[FarmerRecord] = await self.store.get_farmer_record(launcher_id)
 
         if farmer_record is None:
@@ -563,6 +559,9 @@ class PoolServer(Pool):
             response_dict["authentication_public_key"] = is_new_value
             if is_new_value:
                 farmer_dict["authentication_public_key"] = request.payload.authentication_public_key
+                if launcher_id in self.farmer_update_blocked:
+                    logging.warning("Cannot update farmer authentication_public_key yet: %s", launcher_id)
+                    return error_dict(PoolErrorCode.REQUEST_FAILED, f"Cannot update farmer yet.")
 
         if request.payload.payout_instructions is not None:
             is_new_value = (
@@ -573,6 +572,8 @@ class PoolServer(Pool):
             response_dict["payout_instructions"] = is_new_value
             if is_new_value:
                 farmer_dict["payout_instructions"] = request.payload.payout_instructions
+                if launcher_id in self.farmer_update_blocked:
+                    logging.warning("Cannot update farmer payout_instructions yet: %s", launcher_id)
 
         if request.payload.suggested_difficulty is not None:
             is_new_value = (
@@ -582,8 +583,16 @@ class PoolServer(Pool):
             )
             response_dict["suggested_difficulty"] = is_new_value
             if is_new_value:
-                farmer_dict["difficulty"] = request.payload.suggested_difficulty
+                if launcher_id in self.farmer_update_blocked:
+                    farmer_dict["difficulty"] = farmer_record.difficulty
+                    logging.warning("Cannot update farmer difficulty yet: %s", launcher_id)
+                else:
+                    farmer_dict["difficulty"] = request.payload.suggested_difficulty
+
         farmer_dict["region"] = self.region
+
+        if launcher_id in self.farmer_update_blocked:
+            return response_dict
 
         async def update_farmer_later():
             await asyncio.sleep(self.farmer_update_cooldown_seconds)
@@ -736,8 +745,8 @@ async def start_pool_server():
 
     # Give time for AWS load balancer to shift load.
     if pool_server.args.mode == "prod":
-        logging.info("Sleeping for 30 seconds before quitting...")
-        await asyncio.sleep(30)
+        logging.info("Sleeping for 90 seconds before quitting...")
+        await asyncio.sleep(90)
     await pool_server.stop()
     await web_runner.cleanup()
 
