@@ -53,7 +53,7 @@ async def create_table(loop, clear_table, db_name):
         await cursor.execute(
             (
                 "CREATE TABLE IF NOT EXISTS accounts("
-                "launcher_id VARCHAR(100) NOT NULL PRIMARY_KEY,"
+                "launcher_id VARCHAR(100) NOT NULL PRIMARY KEY,"
                 "alias VARCHAR(128),"
                 "email VARCHAR(128),"  # This field will be non-empty if the user has an account
                 "settings JSON DEFAULT ('{}'),"
