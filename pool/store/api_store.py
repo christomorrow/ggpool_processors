@@ -11,7 +11,7 @@ from blspy import G1Element
 from ..api_protocol import FarmerInfo, GlobalInfo, PublicInfo, AccountInfo
 from .pool_store import PoolStore
 from .. import api_protocol
-from ..exception import GGHTTPException
+from ..exception import GGStatusException
 from ..util import datetime_format_iso
 from ..record import FarmerLoginRecord
 from chia.types.blockchain_format.sized_bytes import bytes32
@@ -140,11 +140,11 @@ class ApiStore(PoolStore):
         if not account:
             # This should never happen. When someone pasted their login URL and hits our /api/redirect_login
             # API, we will immediately insert an entry into the `account` table with the launcher_id.
-            raise GGHTTPException(message=f"Could not find account for launcher_id: {launcher_id}",
-                                  status=HTTPStatus.INTERNAL_SERVER_ERROR)
+            raise GGStatusException(message=f"Could not find account for launcher_id: {launcher_id}",
+                                    status=HTTPStatus.INTERNAL_SERVER_ERROR)
         if account.email:
-            raise GGHTTPException(message=f"{account.email} already registered.",
-                                  status=HTTPStatus.CONFLICT)
+            raise GGStatusException(message=f"{account.email} already registered.",
+                                    status=HTTPStatus.CONFLICT)
 
         salt = str(uuid4())
         salted_password = (salt + password).encode('utf8')
