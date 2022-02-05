@@ -71,7 +71,8 @@ class PaymentProcessor(pool.Pool):
 
         Save the transactions that we should make to `amount_to_distribute`.
         """
-        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=60)
+        # TODO: Reduce this time if we have too many payments to make.
+        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=180)
         await self.node.wait_for_sync(self.exit_event)
 
         while not await exit_watcher.is_set():
@@ -106,44 +107,61 @@ class PaymentProcessor(pool.Pool):
                     pending_payouts = await self.store.get_pending_payout()
                     if pending_payouts:
                         logging.info("Starting to create %s promo payouts.", len(pending_payouts))
+                        payout_instructions_set = set()
                         for i in range(0, len(pending_payouts), batch_size):
                             # It's ok to clear them out now, we will track payment in |payouts| table.
                             payout_batch = pending_payouts[i:i+batch_size]
                             batch_id = await self.store.update_pending_payouts(payout_batch)
                             payment_list: List[Dict] = []
                             for payout in payout_batch:
-                                payment_list.append({
-                                    "puzzle_hash": payout.payout_instructions,
-                                    "amount": payout.xch - self.blockchain_fee,
-                                    "batch_id": batch_id
-                                })
+                                if payout.payout_instructions not in payout_instructions_set:
+                                    payout_instructions_set.add(payout.payout_instructions)
+                                    payment_list.append({
+                                        "puzzle_hash": payout.payout_instructions,
+                                        "amount": payout.xch - self.blockchain_fee,
+                                        "batch_id": batch_id
+                                    })
+                                else:
+                                    logging.warning("Duplicate payout instruction %s" % payout.payout_instructions)
                             await self.pending_payments.put(payment_list)
 
                     # Get the points of each farmer, as well as payout instructions. Here a chia address is used,
                     # but other blockchain addresses can also be used.
                     farmer_xch_records: List[FarmerXchRecord
                     ] = await self.store.get_farmer_xch_and_payout_instructions(self.payout_threshold)
-                    if farmer_xch_records:
+
+                    while farmer_xch_records:
                         logging.info("Starting to create payment for %s farmers.", len(farmer_xch_records))
-                        for i in range(0, len(farmer_xch_records), batch_size):
-                            # It's ok to clear them out now, we will track payment in |payouts| table.
-                            farmer_batch = farmer_xch_records[i:i+batch_size]
-                            batch_id = await self.store.clear_farmer_xch_and_insert_payouts(farmer_batch)
-                            payment_list: List[Dict] = []
-                            for farmer in farmer_batch:
-                                payment_list.append({
-                                    "puzzle_hash": farmer.payout_instructions,
-                                    "amount": farmer.xch - self.blockchain_fee,
-                                    "batch_id": batch_id
-                                })
-                            await self.pending_payments.put(payment_list)
+                        duplicate_farmer_xch_records = []
+                        to_send_farmer_xch_records = []
+                        for farmer in farmer_xch_records:
+                            if any(d for d in to_send_farmer_xch_records if d.payout_instructions == farmer.payout_instructions):
+                                duplicate_farmer_xch_records.append(farmer)
+                            else:
+                                to_send_farmer_xch_records.append(farmer)
+                        await self.create_payment_list(to_send_farmer_xch_records)
+                        farmer_xch_records = duplicate_farmer_xch_records
 
                         await self.test.passed()
-                        await self.stat.add("create_payment_loop", start_time, count=len(farmer_xch_records))
+                        await self.stat.add("create_payment_loop", start_time, count=len(to_send_farmer_xch_records))
                         await self.stat.add("pending_payments", self.pending_payments.qsize())
             except Exception as e:
                 error_msg = self.print_loop_error(e)
                 await self.test.failed(error_msg)
+
+    async def create_payment_list(self, farmer_xch_records):
+        for i in range(0, len(farmer_xch_records), self.max_additions_per_transaction):
+            # It's ok to clear them out now, we will track payment in |payouts| table.
+            farmer_batch = farmer_xch_records[i:i+self.max_additions_per_transaction]
+            batch_id = await self.store.clear_farmer_xch_and_insert_payouts(farmer_batch)
+            payment_list: List[Dict] = []
+            for farmer in farmer_batch:
+                payment_list.append({
+                    "puzzle_hash": farmer.payout_instructions,
+                    "amount": farmer.xch - self.blockchain_fee,
+                    "batch_id": batch_id
+                })
+            await self.pending_payments.put(payment_list)
 
     async def submit_payment_loop(self):
         """Pull payments from queue and submit payment in bulk to blockchain."""
@@ -157,7 +175,8 @@ class PaymentProcessor(pool.Pool):
                     continue
                 await self.wallet.wait_for_sync(self.exit_event)
                 payment_targets = self.pending_payments.get_nowait()
-                logging.info("Submitting %s payments:", len(payment_targets))
+                total_xch = sum([f["amount"] for f in payment_targets]) / (10 ** 12)
+                logging.info("Submitting %s payments of %s XCH:", len(payment_targets), total_xch)
 
                 start_time = self.stat.start_time()
 
