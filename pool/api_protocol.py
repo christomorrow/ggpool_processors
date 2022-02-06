@@ -138,8 +138,7 @@ class AccountInfoPrivate:
 class AccountInfo(AccountInfoPrivate):
     """Public account data."""
     launcher_id: str = ""
-    alias: str = ""
-    email: str = ""
+    username: str = ""
     settings: dict = field(default_factory=dict)
 
 

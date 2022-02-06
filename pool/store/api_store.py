@@ -87,50 +87,46 @@ class ApiStore(PoolStore):
     async def get_account_info_for_launcher_id(self, launcher_id: str) -> AccountInfo:
         # TODO: Check for possibility of SQL injection because aiomysql doesn't have prepared statements
         # We might need to sanitize the user input
+        query_template = (
+                "SELECT launcher_id, username, settings, salt, password_hash, created_on, last_modified "
+                "FROM accounts WHERE launcher_id=%s")
+        query_params = (launcher_id,)
         async with self.pool() as (connection, cursor):
-            await cursor.execute(
-                (
-                    "SELECT launcher_id, alias, email, settings, salt, password_hash, created_on, last_modified "
-                    "FROM accounts WHERE launcher_id=%s"
-                ), launcher_id
-            )
+            await cursor.execute(query_template, query_params)
             row = await cursor.fetchone()
             if not row:
                 return None
             account = AccountInfo()
             account.launcher_id = row[0]
-            account.alias = row[1]
-            account.email = row[2]
-            account.settings = json.loads(row[3])
-            account.salt = row[4]
-            account.hashed_password = row[5]
-            account.created_on = row[6]
-            account.last_modified = row[7]
+            account.username = row[1]
+            account.settings = json.loads(row[2])
+            account.salt = row[3]
+            account.password_hash = row[4]
+            account.created_on = row[5]
+            account.last_modified = row[6]
             return account
 
     @cached(ttl=60, cache=Cache.MEMORY)
-    async def get_account_info_for_email(self, email: str) -> AccountInfo:
+    async def get_account_info_for_username(self, username: str) -> AccountInfo:
         # TODO: Check for possibility of SQL injection because aiomysql doesn't have prepared statements
         # We might need to sanitize the user input
+        query_template = (
+                "SELECT launcher_id, username, settings, salt, password_hash, created_on, last_modified "
+                "FROM accounts WHERE username=%s")
+        query_params = (username,)
         async with self.pool() as (connection, cursor):
-            await cursor.execute(
-                (
-                    "SELECT launcher_id, alias, email, settings, salt, password_hash, created_on, last_modified "
-                    "FROM accounts WHERE email=%s"
-                ), email
-            )
+            await cursor.execute(query_template, query_params)
             row = await cursor.fetchone()
             if not row:
                 return None
             account = AccountInfo()
             account.launcher_id = row[0]
-            account.alias = row[1]
-            account.email = row[2]
-            account.settings = json.loads(row[3])
-            account.salt = row[4]
-            account.hashed_password = row[5]
-            account.created_on = row[6]
-            account.last_modified = row[7]
+            account.username = row[1]
+            account.settings = json.loads(row[2])
+            account.salt = row[3]
+            account.password_hash = row[4]
+            account.created_on = row[5]
+            account.last_modified = row[6]
             return account
 
     async def create_unregistered_account(self, launcher_id: str):
@@ -139,28 +135,26 @@ class ApiStore(PoolStore):
         if account:
             return
         async with self.pool() as (connection, cursor):
-            await cursor.execute("INSERT INTO account (launcher_id) VALUES (%s)", launcher_id)
+            await cursor.execute("INSERT INTO accounts (launcher_id) VALUES (%s)", launcher_id)
 
 
-    async def register_account(self, launcher_id: str, email: str, password: str):
+    async def register_account(self, launcher_id: str, username: str, password: str):
         # TODO: Check for possibility of SQL injection because aiomysql doesn't have prepared statements
         # We might need to sanitize the user input
         account = await self.get_account_info_for_launcher_id(launcher_id)
         if not account:
             # This should never happen. When someone pasted their login URL and hits our /api/redirect_login
             # API, we will immediately insert an entry into the `account` table with the launcher_id.
-            raise GGStatusException(message=f"Could not find account for launcher_id: {launcher_id}",
+            raise GGStatusException(f"Could not find account for launcher_id: {launcher_id}.",
                                     status=HTTPStatus.INTERNAL_SERVER_ERROR)
-        if account.email:
-            raise GGStatusException(message=f"{account.email} already registered.",
+        if account.username:
+            raise GGStatusException(f"{account.username} is already registered.",
                                     status=HTTPStatus.CONFLICT)
 
         salt = str(uuid4())
         salted_password = (salt + password).encode('utf8')
         password_hash = sha512(salted_password).hexdigest()
-
+        query_template = "UPDATE accounts SET username=%s, salt=%s, password_hash=%s WHERE launcher_id=%s"
+        query_params = (username, salt, password_hash, launcher_id)
         async with self.pool() as (connection, cursor):
-            await cursor.execute(
-                ("UPDATE accounts SET email=%s, salt=%s, password_hash=%s ", email, salt, password_hash),
-                ("WHERE launcher_id=%s", launcher_id),
-            )
+            await cursor.execute(query_template, query_params)

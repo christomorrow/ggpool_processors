@@ -53,15 +53,15 @@ async def create_table(loop, clear_table, db_name):
         await cursor.execute(
             (
                 "CREATE TABLE IF NOT EXISTS accounts("
-                "launcher_id VARCHAR(100) NOT NULL PRIMARY KEY,"
-                "alias VARCHAR(128),"
-                "email VARCHAR(128),"  # This field will be non-empty if the user has an account
+                "launcher_id VARCHAR(100) NOT NULL,"
+                "username VARCHAR(128),"  # This field will be non-NULL if the user has an account
                 "settings JSON DEFAULT ('{}'),"
                 # following fields are internal only
                 "salt VARCHAR(36),"
                 "password_hash VARCHAR(128),"
                 "created_on DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,"
                 "last_modified DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,"
+                "PRIMARY KEY (launcher_id, username)"
             )
         )
 
