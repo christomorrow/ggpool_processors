@@ -36,7 +36,7 @@ from chia.pools.pool_puzzles import get_most_recent_singleton_coin_from_coin_spe
 from chia.types.spend_bundle import SpendBundle
 
 from .record import FarmerRecord, PendingPartialRecord
-from .util import error_dict, RequestMetadata, update_json_file, ExitWatcher
+from .util import error_dict, RequestMetadata, update_json_file, ExitWatcher, StopWatch
 from .live_test_case import LiveTest, LiveStat, Level
 from .node import Node
 from . import pool
@@ -61,6 +61,11 @@ class RewardProcessor(pool.Pool):
         # Coin discovered but waiting for confirmation.
         self.pending_coin_records = {}
 
+        # Coin hash we successfully collected.
+        self.collected_coin_hashes = set()
+
+        self.block_claim_fee: uint64 = uint64(self.pool_config.get("block_claim_fee", 0))
+
     async def start(self):
         await super().start()
         self.node = Node(self.blockchain_config, self.pool_config, self.constants, self.store, self.args)
@@ -71,7 +76,12 @@ class RewardProcessor(pool.Pool):
         self.scan_start_height: uint32 = uint32(last_win_block_num or self.pool_config["scan_start_height"]) + 1
 
         # After this many confirmations, a transaction is considered final and irreversible
-        self.confirmation_security_threshold = self.pool_config["confirmation_security_threshold"]
+        #self.height_to_wait_to_coin_absorb = self.pool_config["height_to_wait_to_coin_absorb"]
+        # TODO: Move config to DB.
+        # TODO: Add node check confirmation.
+        # TODO: Add wallet check confirmation.
+        # This number is lower to make sure we absorb.
+        self.height_to_wait_to_coin_absorb = 8
 
         self.add_task(self.get_pay_to_singleton_phs_loop)
         self.add_task(self.collect_pool_rewards_loop)
@@ -83,7 +93,8 @@ class RewardProcessor(pool.Pool):
         Iterates through the blockchain, looking for pool rewards, and claims them, creating a
         transaction to the pool's puzzle_hash.
         """
-        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=60)
+        print_info_watch = StopWatch(mins=1, first_run=True)
+        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=15)
         while not await exit_watcher.is_set():
             try:
                 if not self.node.is_synced():
@@ -97,26 +108,31 @@ class RewardProcessor(pool.Pool):
                 # Only get puzzle hashes with a minimum number of confirmations to avoid reorg issues.
                 coin_records: List[CoinRecord] = await rpc.get_coin_records_by_puzzle_hashes(
                     self.scan_p2_singleton_puzzle_hashes,
-                    include_spent_coins=True,
+                    include_spent_coins=False,
                     start_height=self.scan_start_height,
                 )
                 found_block_heights = [cr.confirmed_block_index for cr in coin_records]
-                logging.info(
-                    f"Scanning {len(self.scan_p2_singleton_puzzle_hashes)} farmers for block rewards "
-                    f"from {self.scan_start_height} to {peak_height}. "
-                    f"Found: {len(coin_records)} at heights: {found_block_heights}"
-                )
+
+                if print_info_watch.expired() or found_block_heights:
+                    logging.info(
+                        f"Scanning {len(self.scan_p2_singleton_puzzle_hashes)} farmers for block rewards "
+                        f"from {self.scan_start_height} to {peak_height}. "
+                        f"Found: {len(coin_records)} at heights: {found_block_heights}."
+                    )
 
                 ph_to_amounts: Dict[bytes32, int] = {}
                 ph_to_coins: Dict[bytes32, List[CoinRecord]] = {}
                 not_buried_amounts = 0
                 for cr in coin_records:
+                    if cr.coin.get_hash() in self.collected_coin_hashes:
+                        logging.info(f"Coin %s already collected, ignoring.")
+                        continue
                     if not cr.coinbase:
-                        logging.info(f"None coinbase coin: {cr.coin}, ignoring")
+                        logging.info(f"None coinbase coin: {cr.coin}, ignoring.")
                         continue
 
                     # Wait for enough confirmation before collecting.
-                    if cr.confirmed_block_index > peak_height - self.confirmation_security_threshold:
+                    if cr.confirmed_block_index > peak_height - self.height_to_wait_to_coin_absorb:
                         not_buried_amounts += cr.coin.amount
                         continue
 
@@ -152,10 +168,11 @@ class RewardProcessor(pool.Pool):
                     logging.info(f"Claimable amount: {claimable_amounts / (10**12)}")
                     logging.info(f"Not claimable amount: {not_claimable_amounts / (10**12)}")
                     logging.info(f"Pending confirmation amounts: {not_buried_amounts / (10**12)}")
+                    logging.info(f"farmer_records count: {len(farmer_records)}")
                     logging.debug(coin_records)
 
                 for farmer in farmer_records:
-                    logging.debug("farmer_records %s", len(farmer_records))
+                    logging.debug("farmer_records %s", farmer)
                     if farmer.is_pool_member:
                         singleton_tip: Optional[Coin] = get_most_recent_singleton_coin_from_coin_spend(
                             farmer.singleton_tip
@@ -177,6 +194,7 @@ class RewardProcessor(pool.Pool):
                                 f"Singleton coin {singleton_coin_record.coin.name()} height {singleton_coin_record.confirmed_block_index} is spent, will "
                                 f"not claim rewards"
                             )
+                            continue
 
                         spend_bundle = await rpc.create_absorb_transaction(
                             farmer,
@@ -186,38 +204,25 @@ class RewardProcessor(pool.Pool):
                         if spend_bundle is None:
                             continue
 
-                        absorb_ok = False
-                        try:
-                            push_tx_response: Dict = await rpc.push_tx(spend_bundle)
-                            absorb_ok = push_tx_response["status"] == "SUCCESS"
-                            if absorb_ok:
-                                logging.info(f"Submitted transaction successfully: {spend_bundle.name().hex()}")
-                        except ValueError as e:
-                            if "DOUBLE_SPEND" in str(e):
-                                logging.warning(e)
-                                absorb_ok = True
-                            else:
-                                raise e
-
-                        if absorb_ok:
+                        push_tx_response: Dict = await rpc.push_tx(spend_bundle)
+                        if push_tx_response["status"] == "SUCCESS":
+                            self.scan_start_height = peak_height + 1
+                            logging.info(f"Submitted transaction successfully: {spend_bundle.name().hex()}")
                             for coin_spend in spend_bundle.coin_spends:
                                 if coin_spend.coin.amount == self.pool_coin_portion_to_collect:
 
                                     coin_record = None
+                                    coin_hash = coin_spend.coin.get_hash()
                                     if coin_spend.coin.get_hash() in self.pending_coin_records:
-                                        coin_record = self.pending_coin_records[coin_spend.coin.get_hash()]
-                                        del self.pending_coin_records[coin_spend.coin.get_hash()]
-                                        if not self.pending_coin_records:
-                                            self.scan_start_height = coin_record.confirmed_block_index + 1
-                                        else:
-                                            self.scan_start_height = min(cr.confirmed_block_index for cr in self.pending_coin_records.values())
+                                        coin_record = self.pending_coin_records[coin_hash]
+                                        del self.pending_coin_records[coin_hash]
+                                        self.collected_coin_hashes.add(coin_hash)
                                     else:
                                         logging.error("Coin hash %s not found in pending_coin_records: %s", coin_spend.coin.get_hash(), self.pending_coin_records)
 
                                     confirmed_block_index = coin_record.confirmed_block_index if coin_record else singleton_coin_record.confirmed_block_index
                                     await self.store.update_collected_coin(
-                                        coin_spend.coin, True, farmer.launcher_id,
-                                        confirmed_block_index)
+                                        coin_spend.coin, True, farmer.launcher_id, confirmed_block_index)
 
                                     debug_coin = {
                                         "amount": coin_spend.coin.amount,
