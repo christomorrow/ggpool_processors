@@ -406,6 +406,7 @@ class PoolServer(Pool):
             return authentication_token_error
 
         if self.recent_proof_added.get(partial.payload.proof_of_space.get_hash()):
+            logging.warning("Double signage point submitted: %s", partial.payload)
             return error_response(
                 PoolErrorCode.REQUEST_FAILED,
                 f"Double signage point submitted for proof: {partial.payload.proof_of_space.get_hash()}",

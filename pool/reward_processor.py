@@ -40,6 +40,7 @@ from .util import error_dict, RequestMetadata, update_json_file, ExitWatcher, St
 from .live_test_case import LiveTest, LiveStat, Level
 from .node import Node
 from . import pool
+from .tools import discord_bot
 
 from chia.consensus.default_constants import DEFAULT_CONSTANTS
 from chia.util.config import load_config
@@ -49,8 +50,6 @@ class RewardProcessor(pool.Pool):
 
     def __init__(self, blockchain_config: Dict, constants: ConsensusConstants):
         super(RewardProcessor, self).__init__(blockchain_config, constants)
-        # Indexes of last fetched database rows.
-        self.phs_latest_index = 0
 
         # These are the phs that we want to look for on chain, that we can claim to our pool
         self.scan_p2_singleton_puzzle_hashes: Set[bytes32] = set()
@@ -76,12 +75,10 @@ class RewardProcessor(pool.Pool):
         self.scan_start_height: uint32 = uint32(last_win_block_num or self.pool_config["scan_start_height"]) + 1
 
         # After this many confirmations, a transaction is considered final and irreversible
-        #self.height_to_wait_to_coin_absorb = self.pool_config["height_to_wait_to_coin_absorb"]
-        # TODO: Move config to DB.
         # TODO: Add node check confirmation.
         # TODO: Add wallet check confirmation.
         # This number is lower to make sure we absorb.
-        self.height_to_wait_to_coin_absorb = 8
+        self.height_to_wait_to_coin_absorb = self.pool_config["height_to_wait_to_coin_absorb"]
 
         self.add_task(self.get_pay_to_singleton_phs_loop)
         self.add_task(self.collect_pool_rewards_loop)
@@ -237,6 +234,11 @@ class RewardProcessor(pool.Pool):
 
                                     # Uncomment to enable for collecting coin data for each farmer.
                                     #self.collect_test_coin(farmer, spend_bundle)
+                                    await discord_bot.send_block_win(
+                                        self.pool_config["discord_block_win_webhook"],
+                                        confirmed_block_index,
+                                        farmer.launcher_id.hex()
+                                    )
 
                             await self.test.passed()
                         else:
@@ -255,17 +257,13 @@ class RewardProcessor(pool.Pool):
 
         These are hashes from new farmers joining the pool.
         """
-        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=60)
+        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=300, first_run=True)
         while not await exit_watcher.is_set():
             try:
                 start_time = self.stat.start_time()
-                new_puzzle_hashes, self.phs_latest_index = await self.store.get_pay_to_singleton_phs(
-                    self.phs_latest_index)
-                if new_puzzle_hashes:
-                    self.scan_p2_singleton_puzzle_hashes.update(new_puzzle_hashes)
-                    await self.test.passed()
-                    await self.stat.add("get_pay_to_singleton_phs_loop", start_time,
-                                        count=len(new_puzzle_hashes), level=Level.BASIC)
+                self.scan_p2_singleton_puzzle_hashes = await self.store.get_pay_to_singleton_phs()
+                await self.stat.add("get_pay_to_singleton_phs_loop", start_time,
+                                    count=len(self.scan_p2_singleton_puzzle_hashes), level=Level.BASIC)
             except Exception as e:
                 error_msg = self.print_loop_error(e)
                 await self.test.failed(error_msg)

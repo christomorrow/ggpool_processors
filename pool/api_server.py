@@ -222,8 +222,12 @@ async def start():
         ]
     )
     if api_server.args.mode == "test":
-          app.add_routes([web.get("/", api_server.index)])
-          app.router.add_static('/', api_server.config["home_page"])
+        try:
+            app.add_routes([web.get("/", api_server.index)])
+            app.router.add_static('/', api_server.config["home_page"])
+        except ValueError as e:
+            logging.error(e)
+
     app_runner = aiohttp.web.AppRunner(app, access_log=None)
     await app_runner.setup()
     ssl_context = get_ssl_context(api_server.config)
