@@ -88,7 +88,7 @@ class ApiStore(PoolStore):
         # TODO: Check for possibility of SQL injection because aiomysql doesn't have prepared statements
         # We might need to sanitize the user input
         query_template = (
-                "SELECT launcher_id, username, settings, salt, password_hash, created_on, last_modified "
+                "SELECT launcher_id, username, discord_id, settings, salt, password_hash, created_on, last_modified "
                 "FROM accounts WHERE launcher_id=%s")
         query_params = (launcher_id,)
         async with self.pool() as (connection, cursor):
@@ -99,11 +99,12 @@ class ApiStore(PoolStore):
             account = AccountInfo()
             account.launcher_id = row[0]
             account.username = row[1]
-            account.settings = json.loads(row[2])
-            account.salt = row[3]
-            account.password_hash = row[4]
-            account.created_on = row[5]
-            account.last_modified = row[6]
+            account.discord_id = row[2]
+            account.settings = json.loads(row[3])
+            account.salt = row[4]
+            account.password_hash = row[5]
+            account.created_on = row[6]
+            account.last_modified = row[7]
             return account
 
     @cached(ttl=60, cache=Cache.MEMORY)
@@ -111,7 +112,7 @@ class ApiStore(PoolStore):
         # TODO: Check for possibility of SQL injection because aiomysql doesn't have prepared statements
         # We might need to sanitize the user input
         query_template = (
-                "SELECT launcher_id, username, settings, salt, password_hash, created_on, last_modified "
+                "SELECT launcher_id, username, discord_id, settings, salt, password_hash, created_on, last_modified "
                 "FROM accounts WHERE username=%s")
         query_params = (username,)
         async with self.pool() as (connection, cursor):
@@ -122,11 +123,12 @@ class ApiStore(PoolStore):
             account = AccountInfo()
             account.launcher_id = row[0]
             account.username = row[1]
-            account.settings = json.loads(row[2])
-            account.salt = row[3]
-            account.password_hash = row[4]
-            account.created_on = row[5]
-            account.last_modified = row[6]
+            account.discord_id = row[2]
+            account.settings = json.loads(row[3])
+            account.salt = row[4]
+            account.password_hash = row[5]
+            account.created_on = row[6]
+            account.last_modified = row[7]
             return account
 
     async def create_unregistered_account(self, launcher_id: str):

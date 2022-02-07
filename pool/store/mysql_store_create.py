@@ -55,6 +55,7 @@ async def create_table(loop, clear_table, db_name):
                 "CREATE TABLE IF NOT EXISTS accounts("
                 "launcher_id VARCHAR(100) NOT NULL,"
                 "username VARCHAR(128),"  # This field will be non-NULL if the user has an account
+                "discord_id VARCHAR(18),"
                 "settings JSON DEFAULT ('{}'),"
                 # following fields are internal only
                 "salt VARCHAR(36),"
