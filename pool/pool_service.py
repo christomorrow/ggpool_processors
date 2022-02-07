@@ -342,8 +342,17 @@ class PoolService(pool.Pool):
                 harvester.plot_sizes.append(FarmerInfo.Harvester.PlotSize(now_iso, 0))
                 return
 
+            # From end partial, slide left until a wide gap of 1 hour, take this partial
+            # as the starting date for |time_period_secs| in calculating farmer netspace.
+            start_date = partials[-1].date
+            min_gap_seconds = 60 * 60
+            for i in reverse(partials):
+                if difference_secs(partials[i].date, start_date) > min_gap_seconds:
+                    break
+                start_date = partials[i].date
+
             # Edge cases or simulation run where two partials has the same timestamp.
-            time_period_secs = max(difference_secs(partials[0].date, now_iso), 10)
+            time_period_secs = max(difference_secs(start_date, now_iso), 10)
             total_point = sum(p.point for p in partials)
             plot_size = calculate_farmer_netspace(total_point, time_period_secs)
 

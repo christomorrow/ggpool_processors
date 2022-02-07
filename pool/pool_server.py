@@ -573,8 +573,6 @@ class PoolServer(Pool):
             response_dict["payout_instructions"] = is_new_value
             if is_new_value:
                 farmer_dict["payout_instructions"] = request.payload.payout_instructions
-                if launcher_id in self.farmer_update_blocked:
-                    logging.warning("Cannot update farmer payout_instructions yet: %s", launcher_id)
 
         if request.payload.suggested_difficulty is not None:
             is_new_value = (

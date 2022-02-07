@@ -101,7 +101,7 @@ class PoolStore(MysqlStore):
             )
             await connection.commit()
 
-    @cached(ttl=10, cache=Cache.MEMORY)
+    @cached(ttl=30, cache=Cache.MEMORY)
     async def get_farmer_record(self, launcher_id: bytes32) -> Optional[FarmerRecord]:
         async with self.pool() as (connection, cursor):
             await cursor.execute(
@@ -624,7 +624,7 @@ class PoolStore(MysqlStore):
         farmers = []
         row_dict = {}
         chunk_index = 0
-        chunk_size = 1
+        chunk_size = 256
         async with self.pool(aiomysql.DictCursor) as (connection, cursor):
             while True:
                 statistics_col = ", statistics " if not farmer_info_dict else ""
@@ -684,7 +684,7 @@ class PoolStore(MysqlStore):
             return None
 
         chunk_index = 0
-        chunk_size = 1
+        chunk_size = 256
         async with self.pool(aiomysql.DictCursor) as (connection, cursor):
             while True:
                 # TODO: Select only needed columns.
