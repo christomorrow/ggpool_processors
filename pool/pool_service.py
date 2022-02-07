@@ -346,8 +346,10 @@ class PoolService(pool.Pool):
             # as the starting date for |time_period_secs| in calculating farmer netspace.
             start_period_date = partials[-1].date
             min_gap_seconds = 60 * 60
+            min_window_seconds = 3 * 60 * 60
             for partial in reversed(partials):
-                if difference_secs(partial.date, start_period_date) > min_gap_seconds:
+                if (difference_secs(partial.date, start_period_date) > min_gap_seconds and
+                    difference_secs(start_period_date, now_iso) > min_window_seconds):
                     break
                 start_period_date = partial.date
 
