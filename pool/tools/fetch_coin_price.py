@@ -4,9 +4,6 @@ Test getting coin price from coinmarketcap.
 https://pypi.org/project/python-coinmarketcap/
 """
 
-from requests import Request, Session
-from requests.exceptions import ConnectionError, Timeout, TooManyRedirects
-
 import time
 import logging
 import asyncio

@@ -101,7 +101,7 @@ class PoolStore(MysqlStore):
             )
             await connection.commit()
 
-    @cached(ttl=10, cache=Cache.MEMORY)
+    @cached(ttl=30, cache=Cache.MEMORY)
     async def get_farmer_record(self, launcher_id: bytes32) -> Optional[FarmerRecord]:
         async with self.pool() as (connection, cursor):
             await cursor.execute(
@@ -181,19 +181,14 @@ class PoolStore(MysqlStore):
             )
             await connection.commit()
 
-    async def get_pay_to_singleton_phs(self, start_index: int) -> Set[bytes32]:
+    async def get_pay_to_singleton_phs(self) -> Set[bytes32]:
         async with self.pool() as (connection, cursor):
-            # Order by descending so we can grab the index in the first row.
-            # TODO: filter out obsolete farmers.
-            await cursor.execute("SELECT p2_singleton_puzzle_hash, id from farmers WHERE id > %s "
-                                 "ORDER BY id DESC", start_index)
+            await cursor.execute("SELECT p2_singleton_puzzle_hash from farmers WHERE points > 0")
             rows = await cursor.fetchall()
             all_phs: Set[bytes32] = set()
             for row in rows:
                 all_phs.add(bytes32(bytes.fromhex(row[0])))
-            if rows:
-              start_index = int(rows[0][1])
-            return all_phs, start_index
+            return all_phs
 
     async def get_farmer_xch_and_payout_instructions(self, payout_threshold: uint64) -> List[Tuple[uint64, bytes]]:
         async with self.pool() as (connection, cursor):
@@ -624,23 +619,29 @@ class PoolStore(MysqlStore):
             if cursor.rowcount:
                 logging.info("Cleared %s obsolete statistics rows.", cursor.rowcount)
 
-    async def get_all_farmer_data(self) -> Tuple[List[FarmerInfo], Dict]:
+    async def get_all_farmer_data(self, farmer_infos: List[FarmerInfo]) -> Tuple[List[FarmerInfo], Dict]:
+        farmer_info_dict = {f.launcher_id: f for f in farmer_infos}
         farmers = []
         row_dict = {}
         chunk_index = 0
-        chunk_size = 5000
-        while True:
-            async with self.pool(aiomysql.DictCursor) as (connection, cursor):
-                # TODO: Select only needed columns.
+        chunk_size = 256
+        async with self.pool(aiomysql.DictCursor) as (connection, cursor):
+            while True:
+                statistics_col = ", statistics " if not farmer_info_dict else ""
                 await cursor.execute(
-                    "SELECT * FROM farmers ORDER BY id LIMIT %s,%s", (chunk_index, chunk_size))
+                    "SELECT launcher_id, points, is_pool_member, xch, timestamp, total_paid_xch, "
+                    f"num_found_block, alias, region, payout_instructions, block_reward, found_block {statistics_col}"
+                    "FROM farmers ORDER BY id LIMIT %s,%s", (chunk_index, chunk_size))
                 rows = await cursor.fetchall()
                 if not rows:
-                    return farmers, row_dict,
+                    return farmers, row_dict
                 for row in rows:
                     try:
-                        statistics_json = (gzip.decompress(row["statistics"]).decode('utf-8') if row["statistics"] else "{}")
-                        farmer = FarmerInfo.from_json(statistics_json)
+                        if row.get("statistics"):
+                            statistics_json = (gzip.decompress(row["statistics"]).decode('utf-8') if row["statistics"] else "{}")
+                            farmer = FarmerInfo.from_json(statistics_json)
+                        else:
+                            farmer = farmer_info_dict.get(row["launcher_id"], FarmerInfo())
                         farmer.launcher_id = row["launcher_id"]
                         farmer.points = int(row["points"])
                         farmer.is_pool_member = bool(row["is_pool_member"])
@@ -652,38 +653,63 @@ class PoolStore(MysqlStore):
                         farmers.append(farmer)
                         row_dict[farmer.launcher_id] = row
                     except Exception as e:
-                        logging.error("EOFError: %s %s" % (row["launcher_id"], e))
+                        logging.error("Exception loading farmers statistics data with "
+                                      "launcher_id: %s %s" % (row["launcher_id"], e))
                 chunk_index += chunk_size
 
-    async def update_farmer_statistics(self, farmer_infos: List[FarmerInfo], farmer_discounts: Dict):
+    async def update_farmer_statistics(self, farmer_infos: List[FarmerInfo], farmer_discounts: Dict, check_integrity: bool):
         # Only farmed computed value is saved to |statistics| column in farmers table.
-        async with self.pool() as (connection, cursor):
-            data = []
-            for farmer in farmer_infos:
-                farmer_dict = farmer.to_dict()
-                stats = {
-                    "block_rewards": farmer_dict["block_rewards"],
-                    "day_earning_xch": farmer_dict["day_earning_xch"],
-                    "share_percent": farmer_dict["share_percent"],
-                    "shares": farmer_dict["shares"],
-                    "payouts": farmer_dict["payouts"],
-                    "plot_size": farmer_dict["plot_size"],
-                    "found_blocks": farmer_dict["found_blocks"],
-                    "discount": farmer_dict["discount"],
-                    "rank": farmer_dict["rank"],
-                    "harvesters": farmer_dict["harvesters"]
-                }
-                stats_json = gzip.compress(json.dumps(stats).encode('utf-8'), compresslevel=5)
-                if farmer_discounts:
-                    data.append((stats_json, farmer_discounts[farmer.launcher_id], farmer.launcher_id))
-                else:
-                    data.append((stats_json, farmer.launcher_id))
+        data = []
+        for farmer in farmer_infos:
+            stats = farmer.to_statistics()
+            stats_json = gzip.compress(json.dumps(stats).encode('utf-8'), compresslevel=5)
             if farmer_discounts:
-                await self.execute_multi(
-                    "UPDATE farmers SET statistics=%s, discount=%s WHERE launcher_id=%s", data)
+                data.append((stats_json, farmer_discounts[farmer.launcher_id], farmer.launcher_id))
             else:
-                await self.execute_multi(
-                    "UPDATE farmers SET statistics=%s WHERE launcher_id=%s", data)
+                data.append((stats_json, farmer.launcher_id))
+        if farmer_discounts:
+            await self.execute_multi(
+                "UPDATE farmers SET statistics=%s, discount=%s WHERE launcher_id=%s", data)
+        else:
+            await self.execute_multi(
+                "UPDATE farmers SET statistics=%s WHERE launcher_id=%s", data)
+        if check_integrity:
+            await self.check_farmer_statistics_integrity(farmer_infos)
+
+    async def check_farmer_statistics_integrity(self, farmer_infos: List[FarmerInfo]):
+        def get_farmer_info(launcher_id):
+            for farmer in farmer_infos:
+                if farmer.launcher_id == launcher_id:
+                    return farmer
+            return None
+
+        chunk_index = 0
+        chunk_size = 256
+        async with self.pool(aiomysql.DictCursor) as (connection, cursor):
+            while True:
+                # TODO: Select only needed columns.
+                await cursor.execute(
+                    "SELECT launcher_id, statistics FROM farmers ORDER BY id LIMIT %s,%s", (chunk_index, chunk_size))
+                rows = await cursor.fetchall()
+                if not rows:
+                    return
+                for row in rows:
+                    try:
+                        statistics_json = (gzip.decompress(row["statistics"]).decode('utf-8') if row["statistics"] else "{}")
+                        FarmerInfo.from_json(statistics_json)
+                    except Exception as e:
+                        logging.error("Integrity found bad statistics data for launcher_id: %s %s. "
+                                      "Attempting to save again..." % (row["launcher_id"], e))
+                        farmer = get_farmer_info(row["launcher_id"])
+                        if farmer:
+                            stats = farmer.to_statistics()
+                            stats_json = gzip.compress(json.dumps(stats).encode('utf-8'), compresslevel=5)
+                            await cursor.execute("UPDATE farmers SET statistics=%s WHERE launcher_id=%s",
+                                                 (stats_json, farmer.launcher_id))
+                            await connection.commit()
+                        else:
+                            logging.error("Integrity check failed to find launcher_id: %s", row["launcher_id"])
+                chunk_index += chunk_size
 
     async def get_recent_partials(self, last_timestamp):
         """Get dict of farmer launcher id to partials.  Used to get farmer statistics."""

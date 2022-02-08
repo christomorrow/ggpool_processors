@@ -258,6 +258,22 @@ class FarmerInfo:
     # List of harvesters summary (used in listing harvesters table).
     harvesters: List[Harvester] = field(default_factory=list)
 
+    def to_statistics(self):
+        """Converts to statistics data field for farmers table in database."""
+        farmer_dict = self.to_dict()
+        return {
+            "block_rewards": farmer_dict["block_rewards"],
+            "day_earning_xch": farmer_dict["day_earning_xch"],
+            "share_percent": farmer_dict["share_percent"],
+            "shares": farmer_dict["shares"],
+            "payouts": farmer_dict["payouts"],
+            "plot_size": farmer_dict["plot_size"],
+            "found_blocks": farmer_dict["found_blocks"],
+            "discount": farmer_dict["discount"],
+            "rank": farmer_dict["rank"],
+            "harvesters": farmer_dict["harvesters"]
+        }
+
 
 def name_to_cls():
     """Used in mysql_store.py and pool_service.py to map json to object."""

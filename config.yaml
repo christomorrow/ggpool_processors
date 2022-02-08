@@ -7,6 +7,7 @@ pool_info:
   description: The official Chia pool.
 welcome_message: "Welcome to ggpool!"
 pool_fee: 0.01
+block_claim_fee: 0.000000000001
 server:
   server_host: 127.0.0.1
   server_port: 8081
@@ -50,3 +51,5 @@ api_server:
   server_host: 127.0.0.1
   server_port: 8080
   server_use_ssl: false  # We will use SSL ca from Lightsail loadbalancer instead.
+
+discord_block_win_webhook: https://discord.com/api/webhooks/939882012637003837/oc-b3G_kYvqP9Fp_ePhD-CxL4182k7JZMU3pqdpQm7kDSgTAlUuPYVd2jhtIP5vLCcr0

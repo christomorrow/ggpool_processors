@@ -130,10 +130,12 @@ class PoolService(pool.Pool):
             timestamps = StatisticTimestamps(days_ago, days_ago)
         update_farmer_discount_watch = StopWatch(mins=30, first_run=self.first_run)
         update_harvester_data_watch = StopWatch(mins=5, first_run=self.first_run)
+        integrity_check_watch = StopWatch(mins=10, first_run=self.first_run)
         harvester_data = {}
+        farmers = []
         while not await exit_watcher.is_set():
             try:
-                farmers, farmer_row_dict = await self.store.get_all_farmer_data()
+                farmers, farmer_row_dict = await self.store.get_all_farmer_data(farmers)
                 partials, timestamps.partial = await self.store.get_recent_partials(timestamps.partial)
                 payouts, timestamps.payout = await self.store.get_recent_payouts(timestamps.payout)
                 global_points = max(sum(f.points for f in farmers), 1)
@@ -165,7 +167,7 @@ class PoolService(pool.Pool):
                     self.compute_farmer_discounts(farmers, farmer_discounts, promotions["FeeDiscount"])
 
                 # Save farmer info last.
-                await self.store.update_farmer_statistics(farmers, farmer_discounts)
+                await self.store.update_farmer_statistics(farmers, farmer_discounts, integrity_check_watch.expired())
 
                 # Save where we left off.
                 await self.store.update_pool_data("StatisticTimestamps", timestamps)
@@ -173,6 +175,10 @@ class PoolService(pool.Pool):
             except Exception as e:
                 error_msg = self.print_loop_error(e)
                 await self.test.failed(error_msg)
+
+        logging.info("Checking farmer statistics integrity...")
+        await self.store.check_farmer_statistics_integrity(farmers)
+
 
     async def compute_pool_netspace(self, farmers: List[FarmerInfo], farmer_row_dict: Dict):
         region_labels = {
@@ -229,9 +235,9 @@ class PoolService(pool.Pool):
         for i in range(30):
             date_iso = start_date.date().isoformat()
             if date_iso in total_blocks_map:
-                pool_info.total_farmed_blocks.append(PoolInfo.TotalFarmedBlock(date_iso, total_blocks_map[date_iso]))
+                pool_info.total_farmed_blocks.append(PoolInfo.TotalFarmedBlock(start_date.isoformat(), total_blocks_map[date_iso]))
             else:
-                pool_info.total_farmed_blocks.append(PoolInfo.TotalFarmedBlock(date_iso, 0))
+                pool_info.total_farmed_blocks.append(PoolInfo.TotalFarmedBlock(start_date.isoformat(), 0))
             start_date = start_date - timedelta(days=1)
         pool_info.total_farmed_blocks.reverse()
 
@@ -336,8 +342,19 @@ class PoolService(pool.Pool):
                 harvester.plot_sizes.append(FarmerInfo.Harvester.PlotSize(now_iso, 0))
                 return
 
+            # From end partial, slide left until a wide gap of 1 hour, take this partial
+            # as the starting date for |time_period_secs| in calculating farmer netspace.
+            start_period_date = partials[-1].date
+            min_gap_seconds = 60 * 60
+            min_window_seconds = 3 * 60 * 60
+            for partial in reversed(partials):
+                if (difference_secs(partial.date, start_period_date) > min_gap_seconds and
+                    difference_secs(start_period_date, now_iso) > min_window_seconds):
+                    break
+                start_period_date = partial.date
+
             # Edge cases or simulation run where two partials has the same timestamp.
-            time_period_secs = max(difference_secs(partials[0].date, now_iso), 10)
+            time_period_secs = max(difference_secs(start_period_date, now_iso), 10)
             total_point = sum(p.point for p in partials)
             plot_size = calculate_farmer_netspace(total_point, time_period_secs)
 
