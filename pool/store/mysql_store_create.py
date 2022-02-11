@@ -77,7 +77,7 @@ async def create_table(loop, clear_table, db_name):
                 "alias VARCHAR(100),"
                 "num_harvester int DEFAULT 0,"
                 "block_reward JSON DEFAULT ('{}'),"
-                "statistics BLOB,"
+                "statistics MEDIUMBLOB,"
                 "found_block JSON DEFAULT ('{}'),"
                 "region VARCHAR(16),"
                 "point_batch_id bigint"

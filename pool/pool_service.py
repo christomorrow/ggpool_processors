@@ -242,7 +242,7 @@ class PoolService(pool.Pool):
         pool_info.total_farmed_blocks.reverse()
 
         # Finally trim blocks.
-        pool_info.farmed_blocks = pool_info.farmed_blocks[-50:]
+        pool_info.farmed_blocks = pool_info.farmed_blocks[:50]
 
         netspace = pool_data.get("Netspace")
         if netspace.size:
@@ -269,7 +269,7 @@ class PoolService(pool.Pool):
         public_info.capacity = sum(pool_info.pool_netspaces[-1].size.values())
         public_info.farmers_count = pool_info.farmer_online
         public_info.blocks_found = [
-            PublicInfo.Block(b.block, b.date) for b in pool_info.farmed_blocks[-10:]]
+            PublicInfo.Block(b.block, b.date) for b in pool_info.farmed_blocks[:10]]
         public_info.fee = 0
         public_info.minpay = self.pool_config["payout_threshold"]
         await self.store.update_pool_data("PublicInfo", public_info)
@@ -329,7 +329,7 @@ class PoolService(pool.Pool):
     def add_harvester_plot_size(self, harvester):
         # Wait for more data points before calculating estimated plot size.
         now_iso = datetime_utcnow_iso()
-        if len(harvester.partials) < 3 or not harvester.plot_sizes:
+        if len(harvester.partials) < 4 or not harvester.plot_sizes:
             harvester.plot_sizes.append(FarmerInfo.Harvester.PlotSize(now_iso, 0))
             return
 
@@ -338,25 +338,20 @@ class PoolService(pool.Pool):
         end_bucket = get_time_bucket(datetime_utcnow() + timedelta(minutes=10), 10)
         for i in range(start_bucket, end_bucket):
             partials = [p for p in harvester.partials if within_12_hour_ago(p.date, start_date)]
-            if len(partials) < 3:
+            if len(partials) < 4:
                 harvester.plot_sizes.append(FarmerInfo.Harvester.PlotSize(now_iso, 0))
                 return
 
-            # From end partial, slide left until a wide gap of 1 hour, take this partial
-            # as the starting date for |time_period_secs| in calculating farmer netspace.
-            start_period_date = partials[-1].date
-            min_gap_seconds = 60 * 60
-            min_window_seconds = 3 * 60 * 60
-            for partial in reversed(partials):
-                if (difference_secs(partial.date, start_period_date) > min_gap_seconds and
-                    difference_secs(start_period_date, now_iso) > min_window_seconds):
-                    break
-                start_period_date = partial.date
-
             # Edge cases or simulation run where two partials has the same timestamp.
-            time_period_secs = max(difference_secs(start_period_date, now_iso), 10)
+            time_period_secs = max(difference_secs(partials[0].date, now_iso), 10)
             total_point = sum(p.point for p in partials)
             plot_size = calculate_farmer_netspace(total_point, time_period_secs)
+
+            # Add 5% padding.  Even though we follow protocol for calculating netspace,
+            # majority of farmer feels better with netspace closer to what they have or more.
+            # Therefor we increase the estimated size by 5%. Note this value is for display only
+            # and absolutely does not affect farmer payout.
+            plot_size = plot_size + (plot_size * .05)
 
             harvester.plot_sizes.append(
                 FarmerInfo.Harvester.PlotSize(datetime_format_iso(start_date), plot_size))
@@ -490,6 +485,25 @@ class PoolService(pool.Pool):
                 weekly_pot.payout_day = None
                 logging.error("Unexpected promo payout day.")
         self.weekly_pot = weekly_pot
+
+
+def calculate_starting_period_unused():
+    # From end partial, slide left until a wide gap of 1 hour, take this partial
+    # as the starting date for |time_period_secs| in calculating farmer netspace.
+
+    start_period_date = partials[-1].date
+    min_large_gap_seconds = 60 * 60
+    min_window_seconds = 3 * 60 * 60
+    min_small_gap_seconds = 10 * 60
+    gap_count = 0
+    for partial in reversed(partials):
+        diff_sec = difference_secs(partial.date, start_period_date)
+        if diff_sec > min_small_gap_seconds:
+            gap_count += 1
+        if (diff_sec > min_large_gap_seconds and
+            difference_secs(start_period_date, now_iso) > min_window_seconds):
+            break
+        start_period_date = partial.date
 
 
 def get_harvester(farmer, harvester_id):
