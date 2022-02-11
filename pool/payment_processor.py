@@ -33,7 +33,7 @@ class PaymentProcessor(pool.Pool):
 
         # This is the list of payments that we have not sent yet, to farmers
         self.pending_payments: Optional[asyncio.Queue] = None
-        self.blockchain_fee: uint64 = 0.00001 * (10 ** 12)
+        self.blockchain_fee: uint64 = 0.0000000001 * (10 ** 12)
 
     async def start(self):
         await super().start()
@@ -118,7 +118,7 @@ class PaymentProcessor(pool.Pool):
                                     payout_instructions_set.add(payout.payout_instructions)
                                     payment_list.append({
                                         "puzzle_hash": payout.payout_instructions,
-                                        "amount": payout.xch - self.blockchain_fee,
+                                        "amount": payout.xch,
                                         "batch_id": batch_id
                                     })
                                 else:
@@ -158,7 +158,7 @@ class PaymentProcessor(pool.Pool):
             for farmer in farmer_batch:
                 payment_list.append({
                     "puzzle_hash": farmer.payout_instructions,
-                    "amount": farmer.xch - self.blockchain_fee,
+                    "amount": farmer.xch,
                     "batch_id": batch_id
                 })
             await self.pending_payments.put(payment_list)
