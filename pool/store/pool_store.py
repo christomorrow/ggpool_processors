@@ -752,7 +752,7 @@ class PoolStore(MysqlStore):
         async with self.pool() as (connection, cursor):
             await cursor.execute(
                 "SELECT launcher_id, timestamp, is_confirmed, coin_hash, confirmed_block, xch, label "
-                "FROM payouts WHERE timestamp>%s OR is_confirmed!=1 ORDER BY id ASC", timestamp)
+                "FROM payouts WHERE timestamp_update>%s ORDER BY id ASC", timestamp)
             rows = await cursor.fetchall()
             result_dict = dict((row[0], []) for row in rows)
             for row in rows:
