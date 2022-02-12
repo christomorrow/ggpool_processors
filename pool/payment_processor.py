@@ -21,7 +21,7 @@ from chia.wallet.transaction_record import TransactionRecord
 from .util import ExitWatcher
 from .node import Node
 from .wallet import Wallet
-from .record import FarmerXchRecord
+from .record import FarmerXchRecord, PendingPayoutRecord
 from . import pool
 from .live_test_case import LiveTest, LiveStat, Level
 
@@ -103,27 +103,7 @@ class PaymentProcessor(pool.Pool):
                             "pool_fee_id": pool_fee_id
                         }])
 
-                    # Create pending payouts (promo..etc).
-                    pending_payouts = await self.store.get_pending_payout()
-                    if pending_payouts:
-                        logging.info("Starting to create %s promo payouts.", len(pending_payouts))
-                        payout_instructions_set = set()
-                        for i in range(0, len(pending_payouts), batch_size):
-                            # It's ok to clear them out now, we will track payment in |payouts| table.
-                            payout_batch = pending_payouts[i:i+batch_size]
-                            batch_id = await self.store.update_pending_payouts(payout_batch)
-                            payment_list: List[Dict] = []
-                            for payout in payout_batch:
-                                if payout.payout_instructions not in payout_instructions_set:
-                                    payout_instructions_set.add(payout.payout_instructions)
-                                    payment_list.append({
-                                        "puzzle_hash": payout.payout_instructions,
-                                        "amount": payout.xch,
-                                        "batch_id": batch_id
-                                    })
-                                else:
-                                    logging.warning("Duplicate payout instruction %s" % payout.payout_instructions)
-                            await self.pending_payments.put(payment_list)
+                    await self.create_payout_from_pending_payouts()
 
                     # Get the points of each farmer, as well as payout instructions. Here a chia address is used,
                     # but other blockchain addresses can also be used.
@@ -159,7 +139,37 @@ class PaymentProcessor(pool.Pool):
                 payment_list.append({
                     "puzzle_hash": farmer.payout_instructions,
                     "amount": farmer.xch,
-                    "batch_id": batch_id
+                    "batch_id": batch_id,
+                    "launcher_id": farmer.launcher_id.hex()
+                })
+            await self.pending_payments.put(payment_list)
+
+    async def create_payout_from_pending_payouts(self):
+        # Create pending payouts (promo..etc).
+        pending_payouts: List[PendingPayoutRecord] = await self.store.get_pending_payout()
+        while pending_payouts:
+            duplicate_pending_payouts = []
+            to_send_pending_payouts = []
+            for payout in pending_payouts:
+                if any(d for d in to_send_pending_payouts if d.payout_instructions == payout.payout_instructions):
+                    duplicate_pending_payouts.append(payout)
+                else:
+                    to_send_pending_payouts.append(payout)
+            await self.create_payment_list_from_pending_payouts(to_send_pending_payouts)
+            pending_payouts = duplicate_pending_payouts
+
+    async def create_payment_list_from_pending_payouts(self, pending_payouts: List[PendingPayoutRecord]):
+        for i in range(0, len(pending_payouts), self.max_additions_per_transaction):
+            # It's ok to clear them out now, we will track payment in |payouts| table.
+            payout_batch = pending_payouts[i:i+self.max_additions_per_transaction]
+            batch_id = await self.store.update_pending_payouts(payout_batch)
+            payment_list: List[Dict] = []
+            for payout in payout_batch:
+                payment_list.append({
+                    "puzzle_hash": payout.payout_instructions,
+                    "amount": payout.xch,
+                    "batch_id": batch_id,
+                    "launcher_id": payout.launcher_id.hex()
                 })
             await self.pending_payments.put(payment_list)
 
