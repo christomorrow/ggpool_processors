@@ -198,14 +198,13 @@ class ApiServer:
 
         account = await self.store.get_account_info_for_username(username)
         if not account:
-            return web.Response(status=HTTPStatus.UNAUTHORIZED)
+            return web.Response(status=HTTPStatus.UNAUTHORIZED, text="Incorrect username or password.")
 
         salted_password = (account.salt + password).encode('utf8')
         password_hash = sha512(salted_password).hexdigest()
         if password_hash != account.password_hash:
             print("incoming password_hash: ", password_hash,
                   "DB password_hash: ", account.password_hash)
-            return web.Response(status=HTTPStatus.UNAUTHORIZED)
             return web.Response(status=HTTPStatus.UNAUTHORIZED, text="Incorrect username or password.")
 
         now = datetime.now()
