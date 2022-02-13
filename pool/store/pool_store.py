@@ -190,7 +190,15 @@ class PoolStore(MysqlStore):
                 all_phs.add(bytes32(bytes.fromhex(row[0])))
             return all_phs
 
-    async def get_farmer_xch_and_payout_instructions(self, payout_threshold: uint64) -> List[Tuple[uint64, bytes]]:
+    async def get_farmer_payout_instructions(self) -> List[FarmerXchRecord]:
+        async with self.pool() as (connection, cursor):
+            await cursor.execute("SELECT launcher_id, payout_instructions from farmers WHERE points>0")
+            rows = await cursor.fetchall()
+            return [FarmerXchRecord(
+                bytes.fromhex(launcher_id), 0, bytes.fromhex(payout_instructions)
+            ) for launcher_id, payout_instructions in rows]
+
+    async def get_farmer_xch_and_payout_instructions(self, payout_threshold: uint64) -> List[FarmerXchRecord]:
         async with self.pool() as (connection, cursor):
             await cursor.execute(f"SELECT launcher_id, xch, payout_instructions from farmers WHERE xch>%s", str(payout_threshold))
             rows = await cursor.fetchall()
@@ -234,6 +242,11 @@ class PoolStore(MysqlStore):
                 await cursor.execute(
                     "UPDATE payouts SET is_confirmed=1, confirmed_block=%s, coin_hash=%s WHERE batch_id=%s",
                     (confirmed_at_height, coin_hash, batch_id))
+
+                # Increment farmer total paid.
+                data = [(str(p["amount"]), p["launcher_id"]) for p in payment_targets]
+                await self.execute_multi(
+                    "UPDATE farmers SET total_paid_xch=(total_paid_xch+%s) WHERE launcher_id=%s", data)
 
             elif pool_fee_id:
                 await cursor.execute(
@@ -739,7 +752,7 @@ class PoolStore(MysqlStore):
         async with self.pool() as (connection, cursor):
             await cursor.execute(
                 "SELECT launcher_id, timestamp, is_confirmed, coin_hash, confirmed_block, xch, label "
-                "FROM payouts WHERE timestamp>%s ORDER BY id ASC", timestamp)
+                "FROM payouts WHERE timestamp_update>%s ORDER BY id ASC", timestamp)
             rows = await cursor.fetchall()
             result_dict = dict((row[0], []) for row in rows)
             for row in rows:
@@ -838,13 +851,13 @@ class PoolStore(MysqlStore):
     async def get_pending_payout(self) -> List[PendingPayoutRecord]:
         async with self.pool() as (connection, cursor):
             await cursor.execute("SELECT id, launcher_id, payout_instructions, xch FROM payouts "
-                                 "WHERE batch_id is NULL")
+                                 "WHERE batch_id is NULL AND (is_confirmed!=1 OR is_confirmed IS NULL)")
             rows = await cursor.fetchall()
             return [PendingPayoutRecord(
                 r[0], bytes.fromhex(r[1]), bytes.fromhex(r[2]), r[3]) for r in rows]
 
     async def insert_promo_payouts(self, payout_data):
-        """Clear farmer's xch and add to payouts records for processing payment."""
+        """Add to payouts records for processing payment."""
         async with self.pool() as (connection, cursor):
             await cursor.execute("UPDATE promotions SET triggered_date=now() WHERE name='WeeklyPayout'")
             await cursor.executemany(
@@ -852,13 +865,17 @@ class PoolStore(MysqlStore):
                 "VALUES(%s, %s, %s, 'promotion')", payout_data)
             await connection.commit()
 
+    async def insert_manual_payouts(self, payout_data):
+        """Add to payouts records for processing payment."""
+        async with self.pool() as (connection, cursor):
+            await cursor.executemany(
+                "INSERT into payouts (launcher_id, payout_instructions, xch, label, batch_id) "
+                "VALUES(%s, %s, %s, %s, %s)", payout_data)
+            await connection.commit()
+
     async def update_pending_payouts(self, pending_payouts: List[PendingPayoutRecord]) -> int:
         """Increment farmer total and set payouts batch_id."""
         async with self.pool() as (connection, cursor):
-            data = [(str(p.xch), p.launcher_id.hex()) for p in pending_payouts]
-            await self.execute_multi(
-                "UPDATE farmers SET total_paid_xch=(total_paid_xch+%s) WHERE launcher_id=%s", data)
-
             #  Add pending payouts.
             batch_id = time.time_ns()
             payout_ids = [str(p.id) for p in pending_payouts]

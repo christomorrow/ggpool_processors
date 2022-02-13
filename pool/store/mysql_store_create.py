@@ -97,7 +97,7 @@ async def create_table(loop, clear_table, db_name):
                 "alias VARCHAR(100),"
                 "num_harvester int DEFAULT 0,"
                 "block_reward JSON DEFAULT ('{}'),"
-                "statistics BLOB,"
+                "statistics MEDIUMBLOB,"
                 "found_block JSON DEFAULT ('{}'),"
                 "region VARCHAR(16),"
                 "point_batch_id bigint"
@@ -157,7 +157,8 @@ async def create_table(loop, clear_table, db_name):
             "coin_hash VARCHAR(100),"  # Payout coin ID.
             "xch bigint DEFAULT 0,"  # Amount paid to farmer.
             "batch_id bigint,"  # ID of the batch we use to send multiple payments.
-            "label VARCHAR(100)"
+            "label VARCHAR(100),"
+            "timestamp_update DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"
             ")"
         )
 
