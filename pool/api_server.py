@@ -141,7 +141,14 @@ class ApiServer:
             return obj_to_compressed_response(account_info)
         return web.Response(status=HTTPStatus.NO_CONTENT)
 
-    async def redirect_login(self, request) -> web.Response:
+    async def put_account_info(self, request: web.Request) -> web.Response:
+        """Return a logged in user's private account information."""
+        launcher_id: str = await get_authorized_launcher_id(request)
+        if not launcher_id:
+            return web.Response(status=HTTPStatus.UNAUTHORIZED)
+        return web.Response(status=HTTPStatus.NOT_IMPLEMENTED, text="Not implemented")
+
+    async def get_redirect_login(self, request) -> web.Response:
         """Login as temporary session by checking the farmer's token signature."""
 
         logging.info("Enter API /redirect_login")
@@ -185,7 +192,7 @@ class ApiServer:
         logging.info("Redirecting to farmer page")
         raise web.HTTPFound(f"http://localhost:8080")
 
-    async def login(self, request) -> web.Response:
+    async def post_login(self, request) -> web.Response:
         """Login using username/password when the farmer already has a registered account with us."""
         data = await request.post()
         username = data.get('username')
@@ -221,13 +228,13 @@ class ApiServer:
         session["expiration"] = expiration.timestamp()
         return web.Response()
 
-    async def logout(self, request) -> web.Response:
+    async def post_logout(self, request) -> web.Response:
         """This allows the user to log out of their web session."""
         session = await get_session(request)
         session.invalidate()
         return web.Response()
 
-    async def register(self, request) -> web.Response:
+    async def post_register(self, request) -> web.Response:
         """Allow a user to register if they have logged in via /api/redirect_login"""
         logging.info("Enter API /register")
         # This checks whether the user's session is actually logged in.
@@ -251,6 +258,8 @@ class ApiServer:
             return web.Response(status=e.status, text=str(e))
         return web.Response()
 
+    async def post_reset_password(self, request) -> web.Response:
+        return web.Response(status=HTTPStatus.NOT_IMPLEMENTED, text="Not implemented")
 
 async def start():
     logging.basicConfig(level=logging.DEBUG)
@@ -271,12 +280,14 @@ async def start():
             web.get("/api/global_info", api_server.get_global_info),
             web.get("/api/pool_info", api_server.get_pool_info),
             web.get("/api/leaderboard", api_server.get_leaderboard),
-            web.get("/api/account_info", api_server.get_account_info),
             web.get("/api/farmer_info", api_server.get_farmer_info),
-            web.get("/api/redirect_login", api_server.redirect_login),
-            web.post("/api/login", api_server.login),
-            web.post("/api/logout", api_server.logout),
-            web.post("/api/register", api_server.register),
+            web.get("/api/redirect_login", api_server.get_redirect_login),
+            web.get("/api/account_info", api_server.get_account_info),
+            web.put("/api/account_info", api_server.put_account_info),
+            web.post("/api/login", api_server.post_login),
+            web.post("/api/logout", api_server.post_logout),
+            web.post("/api/register", api_server.post_register),
+            web.post("/api/reset_password", api_server.post_reset_password)
         ]
     )
     if api_server.args.mode == "test":

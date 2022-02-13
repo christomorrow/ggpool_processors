@@ -33,7 +33,7 @@ async def error_handler_middleware(request, handler):
         raise e
     except Exception as e:
         tb = traceback.format_exc()
-        logging.error(f"Error while handling message: {tb}")
+        logging.error(f"API: {request.url}. Error while handling message: {tb}")
         # TODO: Don't send internal error message.
         if len(e.args) > 0:
             resp = error_response(ResponseErrorCode.SERVER_EXCEPTION, f"{e.args[0]}")

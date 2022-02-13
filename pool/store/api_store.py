@@ -133,12 +133,8 @@ class ApiStore(PoolStore):
 
     async def create_unregistered_account(self, launcher_id: str):
         """Create an account with only the launcher_id if no entry exists."""
-        account = await self.get_account_info_for_launcher_id(launcher_id)
-        if account:
-            return
         async with self.pool() as (connection, cursor):
-            await cursor.execute("INSERT INTO accounts (launcher_id) VALUES (%s)", launcher_id)
-
+            await cursor.execute("INSERT IGNORE INTO accounts (launcher_id) VALUES (%s)", launcher_id)
 
     async def register_account(self, launcher_id: str, username: str, password: str):
         # TODO: Check for possibility of SQL injection because aiomysql doesn't have prepared statements
