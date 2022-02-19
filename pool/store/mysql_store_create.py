@@ -56,6 +56,7 @@ async def create_table(loop, clear_table, db_name):
                 "launcher_id VARCHAR(100) NOT NULL PRIMARY KEY,"
                 "username VARCHAR(128) UNIQUE,"  # This field will be non-NULL if the user has an account
                 "discord_id VARCHAR(18),"
+                "discord_verified BOOLEAN,"
                 "settings JSON DEFAULT ('{}'),"
                 # following fields are internal only
                 "salt VARCHAR(36),"

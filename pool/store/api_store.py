@@ -85,8 +85,6 @@ class ApiStore(PoolStore):
 
     @cached(ttl=60, cache=Cache.MEMORY)
     async def get_account_info_for_launcher_id(self, launcher_id: str) -> AccountInfo:
-        # TODO: Check for possibility of SQL injection because aiomysql doesn't have prepared statements
-        # We might need to sanitize the user input
         query_template = (
                 "SELECT launcher_id, username, discord_id, settings, salt, password_hash, created_on, last_modified "
                 "FROM accounts WHERE launcher_id=%s")
@@ -109,8 +107,6 @@ class ApiStore(PoolStore):
 
     @cached(ttl=60, cache=Cache.MEMORY)
     async def get_account_info_for_username(self, username: str) -> AccountInfo:
-        # TODO: Check for possibility of SQL injection because aiomysql doesn't have prepared statements
-        # We might need to sanitize the user input
         query_template = (
                 "SELECT launcher_id, username, discord_id, settings, salt, password_hash, created_on, last_modified "
                 "FROM accounts WHERE username=%s")
@@ -132,13 +128,19 @@ class ApiStore(PoolStore):
             return account
 
     async def create_unregistered_account(self, launcher_id: str):
-        """Create an account with only the launcher_id if no entry exists."""
         async with self.pool() as (connection, cursor):
             await cursor.execute("INSERT IGNORE INTO accounts (launcher_id) VALUES (%s)", launcher_id)
 
+    async def reset_account_password(self, launcher_id: str, password: str):
+        salt = str(uuid4())
+        salted_password = (salt + password).encode('utf8')
+        password_hash = sha512(salted_password).hexdigest()
+        query_template = "UPDATE accounts SET salt=%s, password_hash=%s WHERE launcher_id=%s"
+        query_params = (salt, password_hash, launcher_id)
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(query_template, query_params)
+
     async def register_account(self, launcher_id: str, username: str, password: str):
-        # TODO: Check for possibility of SQL injection because aiomysql doesn't have prepared statements
-        # We might need to sanitize the user input
         account = await self.get_account_info_for_launcher_id(launcher_id)
         if not account:
             # This should never happen. When someone pasted their login URL and hits our /api/redirect_login

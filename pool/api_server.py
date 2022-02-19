@@ -259,7 +259,18 @@ class ApiServer:
         return web.Response()
 
     async def post_reset_password(self, request) -> web.Response:
-        return web.Response(status=HTTPStatus.NOT_IMPLEMENTED, text="Not implemented")
+        launcher_id: str = await get_authorized_launcher_id(request)
+        if not launcher_id:
+            return web.Response(status=HTTPStatus.UNAUTHORIZED)
+
+        data = await request.post()
+        password = data.get('password')
+        confirm_password = data.get('confirmPassword')
+        if not password or not confirm_password or password != confirm_password:
+            return web.Response(status=HTTPStatus.BAD_REQUEST, text="Passwords do not match")
+
+        await self.store.reset_account_password(launcher_id, password)
+        return web.Response()
 
 async def start():
     logging.basicConfig(level=logging.DEBUG)
