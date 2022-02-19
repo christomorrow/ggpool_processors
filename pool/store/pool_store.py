@@ -216,7 +216,7 @@ class PoolStore(MysqlStore):
         async with self.pool() as (connection, cursor):
             launcher_ids = [farmer.launcher_id.hex() for farmer in farmer_xch_records]
             await cursor.execute(
-                f'UPDATE farmers SET total_paid_xch=(total_paid_xch+xch), xch=0 WHERE launcher_id IN ({"%s," * (len(launcher_ids) - 1)}%s)',
+                f'UPDATE farmers SET xch=0 WHERE launcher_id IN ({"%s," * (len(launcher_ids) - 1)}%s)',
                 launcher_ids)
 
             #  Add pending payouts.
