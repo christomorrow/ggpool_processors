@@ -53,3 +53,4 @@ api_server:
   server_use_ssl: false  # We will use SSL ca from Lightsail loadbalancer instead.
 
 discord_block_win_webhook: https://discord.com/api/webhooks/939882012637003837/oc-b3G_kYvqP9Fp_ePhD-CxL4182k7JZMU3pqdpQm7kDSgTAlUuPYVd2jhtIP5vLCcr0
+discord_ggbot_token: OTQ0NzQzNTYwMTIzNjY2NDcz.YhGDAQ.h_qcpGIyRsqIymaJp6rq2hjDve0
