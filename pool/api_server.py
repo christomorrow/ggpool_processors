@@ -30,7 +30,8 @@ from blspy import AugSchemeMPL, G2Element
 from chia.util.bech32m import decode_puzzle_hash
 from chia.util.hash import std_hash
 
-from .api_protocol import GlobalInfo, PoolInfo, Leaderboard, FarmerInfo, PublicInfo
+from .api_protocol import (
+        AccountSettings, GlobalInfo, PoolInfo, Leaderboard, FarmerInfo, PublicInfo)
 from .exception import GGStatusException
 from .middleware import error_handler_middleware, session_middleware, cors_middleware
 from .store.api_store import ApiStore
@@ -146,7 +147,12 @@ class ApiServer:
         launcher_id: str = await get_authorized_launcher_id(request)
         if not launcher_id:
             return web.Response(status=HTTPStatus.UNAUTHORIZED)
-        return web.Response(status=HTTPStatus.NOT_IMPLEMENTED, text="Not implemented")
+
+        data = await request.post()
+        settings = AccountSettings.from_json(data.get("settings"))
+        await self.store.put_account_settings(launcher_id, settings)
+        return web.Response()
+
 
     async def get_redirect_login(self, request) -> web.Response:
         """Login as temporary session by checking the farmer's token signature."""
