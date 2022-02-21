@@ -43,7 +43,7 @@ class GlobalInfo:
 
     @dataclass
     class CoinPrice(BaseData):
-        """Price of coin (statistic page)."""
+        """XCH price per day."""
         date: str = ""  # Date
         price: float = ""  # Usd amount.
 
@@ -196,6 +196,11 @@ class FarmerInfo:
             point: int  # Total farmer points earned from submitted this partial.
             valid: int  # 1 = valid, 0 = pending, -1 = invalid
 
+        @dataclass
+        class Health:
+            name: str  # Health name (offline, low partial, ...etc)
+            detail: str  #  Detailed message about health.
+
         harvester_id: str = ""  # Hex string ID of this harvester.
         alias: str = ""  # User defined alias name for this harvester.
         plot_size: float = 0  # The avaverage space size for this harvester in TiB.
@@ -206,6 +211,14 @@ class FarmerInfo:
         # List of x number of partials sent by this farmer.
         partials: List[Partial] = field(default_factory=list)
         difficulty: int = 0  # Harvester current difficultly settings.
+        healths: List[Health] = field(default_factory=list)
+
+    @dataclass
+    class Earning(BaseData):
+        """Daily and Monthly earning statistics."""
+        date: str = ""  #  Block win datetime.
+        daily: float = 0  # Total last 24 hour XCH earned.
+        average: float = 0  # Average daily earning for last 30 days.
 
     # Unique farmer ID provided by farmer client.
     launcher_id: str = ""
@@ -251,8 +264,11 @@ class FarmerInfo:
     # List of harvesters summary (used in listing harvesters table).
     harvesters: List[Harvester] = field(default_factory=list)
 
+    # List of harvesters summary (used in listing harvesters table).
+    earnings: List[Earning] = field(default_factory=list)
+
     def to_statistics(self):
-        """Converts to statistics data field for farmers table in database."""
+        """Converts selective farmer properties to database farmers table statistics column."""
         farmer_dict = self.to_dict()
         return {
             "block_rewards": farmer_dict["block_rewards"],
@@ -264,7 +280,8 @@ class FarmerInfo:
             "found_blocks": farmer_dict["found_blocks"],
             "discount": farmer_dict["discount"],
             "rank": farmer_dict["rank"],
-            "harvesters": farmer_dict["harvesters"]
+            "harvesters": farmer_dict["harvesters"],
+            "earnings": farmer_dict["earnings"]
         }
 
 

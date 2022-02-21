@@ -51,7 +51,9 @@ class ApiStore(PoolStore):
     @cached(ttl=60, cache=Cache.MEMORY)
     async def get_farmer_data(self, launcher_id: str) -> Optional[FarmerInfo]:
         async with self.pool(aiomysql.DictCursor) as (connection, cursor):
-            await cursor.execute("SELECT * FROM farmers WHERE launcher_id=%s", launcher_id)
+            await cursor.execute(
+                "SELECT statistics, launcher_id, points, is_pool_member, xch, timestamp, "
+                "total_paid_xch, num_found_block, alias FROM farmers WHERE launcher_id=%s", launcher_id)
             row = await cursor.fetchone()
             if row:
                 statistics_json = (gzip.decompress(row["statistics"]).decode('utf-8')

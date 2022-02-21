@@ -167,7 +167,7 @@ class PoolService(pool.Pool):
                     self.compute_farmer_discounts(farmers, farmer_discounts, promotions["FeeDiscount"])
 
                 # Save farmer info last.
-                await self.store.update_farmer_statistics(farmers, farmer_discounts, integrity_check_watch.expired())
+                await self.store.update_farmer_statistics(farmers, farmer_discounts, check_integrity=False)
 
                 # Save where we left off.
                 await self.store.update_pool_data("StatisticTimestamps", timestamps)
@@ -204,8 +204,14 @@ class PoolService(pool.Pool):
         if price_data:
             xch_price = "%.2f" % float(price_data["XCH"]["quote"]["USD"]["price"])
             last_updated = datetime_utcnow_iso()
-            global_info.coin_prices.append(GlobalInfo.CoinPrice(last_updated, xch_price))
-            global_info.coin_prices = global_info.coin_prices[-50:]  # Keep 50 coin prices data.
+
+            coin_price = GlobalInfo.CoinPrice(last_updated, xch_price)
+            if not global_info.coin_prices or new_day(global_info.coin_prices[-1].date):
+                global_info.coin_prices.append(coin_price)
+            else:
+                global_info.coin_prices[-1] = coin_price
+            global_info.coin_prices = global_info.coin_prices[-30:]
+
             global_info.btc_price = "%.2f" % float(price_data["BTC"]["quote"]["USD"]["price"])
         global_info.global_netspace = format_bytes(self.global_netspace_byte)
         if self.weekly_pot:
@@ -317,6 +323,14 @@ class PoolService(pool.Pool):
         farmer.day_earning_xch = sum(
             r.reward for r in farmer.block_rewards if within_24_hour(r.date))
 
+        earning = FarmerInfo.Earning(datetime_utcnow_iso(), round(farmer.day_earning_xch, 6))
+        if not farmer.earnings or new_day(farmer.earnings[-1].date):
+            farmer.earnings.append(earning)
+        else:
+            farmer.earnings[-1] = earning
+        farmer.earnings = farmer.earnings[-30:]
+        earning.average = round(statistics.mean(e.daily for e in farmer.earnings), 6)
+
         found_block = FarmerInfo.FoundBlock.from_json(row_dict["found_block"])
         if found_block.block:
             if farmer.found_blocks:
@@ -391,6 +405,11 @@ class PoolService(pool.Pool):
                              if within_day(h.last_seen, min_obsolete_harvester_days)]
 
         farmer.plot_size = round(sum(h.plot_size for h in farmer.harvesters), 3)
+
+        self.compute_harvester_health(farmer)
+
+    def compute_harvester_health(self, farmer):
+        pass
 
     def compute_farmer_discounts(self, farmers: List[FarmerInfo], farmer_discounts: Dict,
                                  promotion: promotion_record.FeeDiscount):
@@ -524,6 +543,10 @@ def within_minute(past_date_str, minutes):
 
     now_bucket = math.floor((datetime_utcnow().timestamp() / 60) / minutes)
     date = dateutil_parser.parse(past_date_str)
+
+
+def new_day(past_date_str):
+    return datetime_utcnow().date() > dateutil_parser.parse(past_date_str).date()
 
 
 def get_time_bucket(date, minutes):
