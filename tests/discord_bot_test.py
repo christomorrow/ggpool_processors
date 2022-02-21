@@ -6,9 +6,6 @@ Note: You can ignore RuntimeError: Event loop is closed (not sure how to fix it)
 """
 
 import unittest
-import pprint
-import os
-import json
 from pool.tools import discord_bot
 from unittest import IsolatedAsyncioTestCase
 
@@ -24,9 +21,9 @@ class DiscordTooLTest(IsolatedAsyncioTestCase):
 
     async def test_send_direct_message(self):
         dm = discord_bot.DiscordDMConfirm(
-            {'discord_ggbot_token': 'OTQ0NzQzNTYwMTIzNjY2NDcz.YhGDAQ.h_qcpGIyRsqIymaJp6rq2hjDve0'})
-        user_confirmed = await dm.send('ggman#5944', 'hello world')
-        print('User confirmed: ', user_confirmed)
+            {"discord_ggbot_token": "OTQ0NzQzNTYwMTIzNjY2NDcz.YhGDAQ.h_qcpGIyRsqIymaJp6rq2hjDve0"})
+        user_confirmed = await dm.send("ggman#5944", "hello world")
+        print("User confirmed: ", user_confirmed)
 
 
 if __name__ == "__main__":

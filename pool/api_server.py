@@ -38,8 +38,8 @@ from .store.api_store import ApiStore
 from .api_util import (
     get_authorized_launcher_id, get_ssl_context, ResponseErrorCode, error_response,
     obj_to_compressed_response)
-from .util import ExitSignal, StopWatch, check_authentication_token
-from .tools import loki_logger
+from .util import ExitSignal, StopWatch, check_authentication_token, create_task
+from .tools import loki_logger, discord_bot
 
 parser = argparse.ArgumentParser(description='Run API server.')
 parser.add_argument('--mode', type=str, default="test", choices=["test", "sim", "prod"],
@@ -149,8 +149,16 @@ class ApiServer:
             return web.Response(status=HTTPStatus.UNAUTHORIZED)
 
         data = await request.post()
-        settings = AccountSettings.from_json(data.get("settings"))
-        await self.store.put_account_settings(launcher_id, settings)
+        new_settings = AccountSettings.from_json(data.get("settings"))
+        account_info = await self.store.get_account_info_for_launcher_id(launcher_id)
+        if (new_settings.discord_username != "" and
+            new_settings.discord_username != account_info.settings.discord_username):
+            new_settings.discord_verified = False
+        if not account_info.settings.discord_verified:
+            new_settings.discord_verified = False
+
+        await self.store.put_account_settings(launcher_id, new_settings)
+        create_task(self.verify_discord_username(launcher_id, new_settings))
         return web.Response()
 
 
@@ -200,8 +208,8 @@ class ApiServer:
     async def post_login(self, request) -> web.Response:
         """Login using username/password when the farmer already has a registered account with us."""
         data = await request.post()
-        username = data.get('username')
-        password = data.get('password')
+        username = data.get("username")
+        password = data.get("password")
         remember_me = data.get('rememberMe')
 
         if not username or not password:
@@ -242,12 +250,12 @@ class ApiServer:
         # This checks whether the user's session is actually logged in.
         launcher_id: str = await get_authorized_launcher_id(request)
         if not launcher_id:
-            return web.Response(status=HTTPStatus.FORBIDDEN, text='You are not logged in.')
+            return web.Response(status=HTTPStatus.FORBIDDEN, text="You are not logged in.")
 
         data = await request.post()
-        username = data.get('username')
-        password = data.get('password')
-        confirm_password = data.get('confirmPassword')
+        username = data.get("username")
+        password = data.get("password")
+        confirm_password = data.get("confirmPassword")
         if not username or not password or not confirm_password:
             return web.Response(status=HTTPStatus.BAD_REQUEST)
         if password != confirm_password:
@@ -266,13 +274,24 @@ class ApiServer:
             return web.Response(status=HTTPStatus.UNAUTHORIZED)
 
         data = await request.post()
-        password = data.get('password')
-        confirm_password = data.get('confirmPassword')
+        password = data.get("password")
+        confirm_password = data.get("confirmPassword")
         if not password or not confirm_password or password != confirm_password:
             return web.Response(status=HTTPStatus.BAD_REQUEST, text="Passwords do not match")
 
         await self.store.reset_account_password(launcher_id, password)
         return web.Response()
+
+    async def verify_discord_username(self, launcher_id: str, settings: AccountSettings):
+        dm = discord_bot.DiscordDMConfirm(
+            {"discord_ggbot_token": "OTQ0NzQzNTYwMTIzNjY2NDcz.YhGDAQ.h_qcpGIyRsqIymaJp6rq2hjDve0"})
+        confirm_msg = "Please type 'yes' to confirm your Discord username for notifications."
+        user_confirmed = await dm.send(settings.discord_username, confirm_msg)
+        if user_confirmed:
+            await self.store.put_account_settings(launcher_id, settings)
+            success_msg = "Your Discord username has been verified."
+            dm.send(settings.discord_username, success_msg)
+
 
 async def start():
     logging.basicConfig(level=logging.DEBUG)

@@ -125,9 +125,9 @@ class ApiStore(PoolStore):
             account.last_modified = row[6]
             return account
 
-    async def put_account_settings(self, launcher_id: str, settings: AccountSettings):
+    async def put_account_settings(self, launcher_id: str, new_settings: AccountSettings):
         query_template = "UPDATE accounts SET settings=%s WHERE launcher_id=%s"
-        query_params = (AccountSettings.to_json(settings), launcher_id)
+        query_params = (AccountSettings.to_json(new_settings), launcher_id)
         async with self.pool() as (connection, cursor):
             await cursor.execute(query_template, query_params)
 
