@@ -11,6 +11,7 @@ http://127.0.0.1:8080/api/login
 import argparse
 import asyncio
 from datetime import datetime, timedelta
+from hashlib import sha512
 from http import HTTPStatus
 import logging
 import os
@@ -29,7 +30,9 @@ from blspy import AugSchemeMPL, G2Element
 from chia.util.bech32m import decode_puzzle_hash
 from chia.util.hash import std_hash
 
-from .api_protocol import GlobalInfo, PoolInfo, Leaderboard, FarmerInfo, PublicInfo
+from .api_protocol import (
+        AccountSettings, GlobalInfo, PoolInfo, Leaderboard, FarmerInfo, PublicInfo)
+from .exception import GGStatusException
 from .middleware import error_handler_middleware, session_middleware, cors_middleware
 from .store.api_store import ApiStore
 from .api_util import (
@@ -135,17 +138,30 @@ class ApiServer:
         """Return a logged in user's private account information."""
         launcher_id: str = await get_authorized_launcher_id(request)
         if launcher_id:
-            account_info = await self.store.get_account_info(launcher_id)
+            account_info = await self.store.get_account_info_for_launcher_id(launcher_id)
             return obj_to_compressed_response(account_info)
         return web.Response(status=HTTPStatus.NO_CONTENT)
 
-    async def redirect_login(self, request) -> web.Response:
+    async def put_account_info(self, request: web.Request) -> web.Response:
+        """Return a logged in user's private account information."""
+        launcher_id: str = await get_authorized_launcher_id(request)
+        if not launcher_id:
+            return web.Response(status=HTTPStatus.UNAUTHORIZED)
+
+        data = await request.post()
+        settings = AccountSettings.from_json(data.get("settings"))
+        await self.store.put_account_settings(launcher_id, settings)
+        return web.Response()
+
+
+    async def get_redirect_login(self, request) -> web.Response:
         """Login as temporary session by checking the farmer's token signature."""
 
         logging.info("Enter API /redirect_login")
         launcher_id: str = request.query["launcher_id"]
         launcher_id_bytes: bytes32 = hexstr_to_bytes(launcher_id)
 
+        """
         authentication_token: uint64 = uint64(request.rel_url.query["authentication_token"])
         authentication_token_error = check_authentication_token(
             launcher_id_bytes, authentication_token, self.authentication_token_timeout
@@ -167,7 +183,9 @@ class ApiServer:
             return error_response(
                 ResponseErrorCode.REQUEST_FAILED,
                 f"Failed to verify signature {signature} for launcher_id {launcher_id_bytes.hex()}.")
+        """
 
+        await self.store.create_unregistered_account(launcher_id)
         expiration = datetime.now() + timedelta(minutes=30)
         session = await get_session(request)
 
@@ -178,30 +196,96 @@ class ApiServer:
         session["expiration"] = expiration.timestamp()
 
         logging.info("Redirecting to farmer page")
-        raise web.HTTPFound(f"https://ggpool.org/farmer/{launcher_id}")
+        raise web.HTTPFound(f"http://localhost:8080")
 
-    async def login(self, request) -> web.Response:
-        """Login using email/password when the farmer already has a registered account with us."""
-        return web.Response(text="Not implemented")
+    async def post_login(self, request) -> web.Response:
+        """Login using username/password when the farmer already has a registered account with us."""
+        data = await request.post()
+        username = data.get('username')
+        password = data.get('password')
+        remember_me = data.get('rememberMe')
+        logging.info("Enter API /login, %s %s %s", username, password, remember_me)
 
-    async def logout(self, request) -> web.Response:
+        if not username or not password:
+            return web.Response(status=HTTPStatus.BAD_REQUEST, text="username and password cannot be empty.")
+
+        account = await self.store.get_account_info_for_username(username)
+        if not account:
+            return web.Response(status=HTTPStatus.UNAUTHORIZED, text="Incorrect username or password.")
+
+        salted_password = (account.salt + password).encode('utf8')
+        password_hash = sha512(salted_password).hexdigest()
+        if password_hash != account.password_hash:
+            print("incoming password_hash: ", password_hash,
+                  "DB password_hash: ", account.password_hash)
+            return web.Response(status=HTTPStatus.UNAUTHORIZED, text="Incorrect username or password.")
+
+        now = datetime.now()
+        if remember_me:
+            expiration = now + timedelta(days=7)
+        else:
+            expiration = now + timedelta(minutes=30)
+
+        # You must set a value into the session object in order for the session
+        # to persist into subsequent requests. Omitting this step will mean that
+        # the browser client will not receive a session cookie.
+        session = await get_session(request)
+        session["launcher_id"] = account.launcher_id
+        session["expiration"] = expiration.timestamp()
+        return web.Response()
+
+    async def post_logout(self, request) -> web.Response:
         """This allows the user to log out of their web session."""
         session = await get_session(request)
         session.invalidate()
         return web.Response()
 
-    async def register(self, request) -> web.Response:
-        return web.Response(text="Not implemented")
+    async def post_register(self, request) -> web.Response:
+        """Allow a user to register if they have logged in via /api/redirect_login"""
+        logging.info("Enter API /register")
+        # This checks whether the user's session is actually logged in.
+        launcher_id: str = await get_authorized_launcher_id(request)
+        if not launcher_id:
+            return web.Response(status=HTTPStatus.FORBIDDEN, text='You are not logged in.')
 
+        data = await request.post()
+        username = data.get('username')
+        password = data.get('password')
+        confirm_password = data.get('confirmPassword')
+        if not username or not password or not confirm_password:
+            return web.Response(status=HTTPStatus.BAD_REQUEST)
+        if password != confirm_password:
+            return web.Response(status=HTTPStatus.BAD_REQUEST)
+
+        try:
+            await self.store.register_account(launcher_id, username, password)
+        except GGStatusException as e:
+            logging.exception(e)
+            return web.Response(status=e.status, text=str(e))
+        return web.Response()
+
+    async def post_reset_password(self, request) -> web.Response:
+        launcher_id: str = await get_authorized_launcher_id(request)
+        if not launcher_id:
+            return web.Response(status=HTTPStatus.UNAUTHORIZED)
+
+        data = await request.post()
+        password = data.get('password')
+        confirm_password = data.get('confirmPassword')
+        if not password or not confirm_password or password != confirm_password:
+            return web.Response(status=HTTPStatus.BAD_REQUEST, text="Passwords do not match")
+
+        await self.store.reset_account_password(launcher_id, password)
+        return web.Response()
 
 async def start():
     logging.basicConfig(level=logging.DEBUG)
     api_server = ApiServer()
     await api_server.start()
 
-    allow_cors = True  # TODO: Disable CORS.
-    # allow_cors = api_server.args.mode != "prod"
+    allow_cors = api_server.args.mode != "prod"
     app = web.Application()
+    # TODO: Where to secure this encryption key?
     setup(app, EncryptedCookieStorage(b"TODO FIXME I'm insecure 32-chars"))
     app.middlewares.append(session_middleware)
     if allow_cors:
@@ -213,12 +297,14 @@ async def start():
             web.get("/api/global_info", api_server.get_global_info),
             web.get("/api/pool_info", api_server.get_pool_info),
             web.get("/api/leaderboard", api_server.get_leaderboard),
-            web.get("/api/account_info", api_server.get_account_info),
             web.get("/api/farmer_info", api_server.get_farmer_info),
-            web.get("/api/redirect_login", api_server.redirect_login),
-            web.post("/api/login", api_server.login),
-            web.post("/api/logout", api_server.logout),
-            web.post("/api/register", api_server.register),
+            web.get("/api/redirect_login", api_server.get_redirect_login),
+            web.get("/api/account_info", api_server.get_account_info),
+            web.put("/api/account_info", api_server.put_account_info),
+            web.post("/api/login", api_server.post_login),
+            web.post("/api/logout", api_server.post_logout),
+            web.post("/api/register", api_server.post_register),
+            web.post("/api/reset_password", api_server.post_reset_password)
         ]
     )
     if api_server.args.mode == "test":

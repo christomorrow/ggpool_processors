@@ -1,12 +1,17 @@
 from typing import Optional, Any
 import aiomysql
+from hashlib import sha512
+from http import HTTPStatus
 import gzip
+import json
+from uuid import uuid4
 from aiocache import cached, Cache
 from blspy import G1Element
 
-from ..api_protocol import FarmerInfo, GlobalInfo, PublicInfo, AccountInfo
+from ..api_protocol import AccountSettings, FarmerInfo, GlobalInfo, PublicInfo, AccountInfo
 from .pool_store import PoolStore
 from .. import api_protocol
+from ..exception import GGStatusException
 from ..util import datetime_format_iso
 from ..record import FarmerLoginRecord
 from chia.types.blockchain_format.sized_bytes import bytes32
@@ -44,7 +49,7 @@ class ApiStore(PoolStore):
                 if name in name_to_info_cls:
                     return name_to_info_cls[name].from_json(row[0])
                 elif row[1] == "json":
-                    return json.loads(rows[0])
+                    return json.loads(row[0])
                 return row[0]
             return None
 
@@ -80,18 +85,83 @@ class ApiStore(PoolStore):
                 return FarmerLoginRecord(G1Element.from_bytes(bytes.fromhex(row[0])))
             return None
 
-    @cached(ttl=60, cache=Cache.MEMORY)
-    async def get_account_info(self, launcher_id: str) -> AccountInfo:
-        async with self.pool(aiomysql.DictCursor) as (connection, cursor):
-            """
-            await cursor.execute(
-                "SELECT email, created_on, settings FROM accounts WHERE launcher_id=%s", launcher_id)
+    async def get_account_info_for_launcher_id(self, launcher_id: str) -> AccountInfo:
+        query_template = (
+                "SELECT launcher_id, username, settings, salt, password_hash, created_on, last_modified "
+                "FROM accounts WHERE launcher_id=%s")
+        query_params = (launcher_id,)
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(query_template, query_params)
             row = await cursor.fetchone()
-            if row:
-                return AccountInfo(row[0])
-            """
-            a = AccountInfo()
-            a.name = "Bob Sagat"
-            a.launcher_id = launcher_id
-            a.email = ""
-            return a
+            if not row:
+                return None
+            account = AccountInfo()
+            account.launcher_id = row[0]
+            account.username = row[1]
+            account.settings = AccountSettings.from_json(row[2])
+            account.salt = row[3]
+            account.password_hash = row[4]
+            account.created_on = row[5]
+            account.last_modified = row[6]
+            return account
+
+    async def get_account_info_for_username(self, username: str) -> AccountInfo:
+        query_template = (
+                "SELECT launcher_id, username, settings, salt, password_hash, created_on, last_modified "
+                "FROM accounts WHERE username=%s")
+        query_params = (username,)
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(query_template, query_params)
+            row = await cursor.fetchone()
+            if not row:
+                return None
+            account = AccountInfo()
+            account.launcher_id = row[0]
+            account.username = row[1]
+            account.settings = AccountSettings.from_json(row[2])
+            account.salt = row[3]
+            account.password_hash = row[4]
+            account.created_on = row[5]
+            account.last_modified = row[6]
+            return account
+
+    async def put_account_settings(self, launcher_id: str, settings: AccountSettings):
+        query_template = "UPDATE accounts SET settings=%s WHERE launcher_id=%s"
+        query_params = (AccountSettings.to_json(settings), launcher_id)
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(query_template, query_params)
+
+    async def create_unregistered_account(self, launcher_id: str):
+        settings = AccountSettings()
+        query_template = "INSERT IGNORE INTO accounts (launcher_id, settings) VALUES (%s, %s)"
+        query_params = (launcher_id, AccountSettings.to_json(settings))
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(query_template, query_params)
+
+    async def reset_account_password(self, launcher_id: str, password: str):
+        salt = str(uuid4())
+        salted_password = (salt + password).encode('utf8')
+        password_hash = sha512(salted_password).hexdigest()
+        query_template = "UPDATE accounts SET salt=%s, password_hash=%s WHERE launcher_id=%s"
+        query_params = (salt, password_hash, launcher_id)
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(query_template, query_params)
+
+    async def register_account(self, launcher_id: str, username: str, password: str):
+        account = await self.get_account_info_for_launcher_id(launcher_id)
+        if not account:
+            # This should never happen. When someone pasted their login URL and hits our /api/redirect_login
+            # API, we will immediately insert an entry into the `account` table with the launcher_id.
+            raise GGStatusException(f"Could not find account for launcher_id: {launcher_id}.",
+                                    status=HTTPStatus.INTERNAL_SERVER_ERROR)
+        if account.username:
+            raise GGStatusException(f"{account.username} is already registered.",
+                                    status=HTTPStatus.CONFLICT)
+
+        salt = str(uuid4())
+        salted_password = (salt + password).encode('utf8')
+        password_hash = sha512(salted_password).hexdigest()
+        query_template = "UPDATE accounts SET username=%s, salt=%s, password_hash=%s WHERE launcher_id=%s"
+        query_params = (username, salt, password_hash, launcher_id)
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(query_template, query_params)

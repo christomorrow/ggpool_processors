@@ -122,16 +122,30 @@ class Leaderboard:
 
     leaders: List[Leader] = field(default_factory=list)
 
-
 @dataclass_json
 @dataclass
-class AccountInfo:
+class AccountSettings:
+    """Customizable account settings. This will be stored in the DB as a JSON blob."""
+    launcher_alias: str = ""
+    discord_username: str = ""
+    discord_verified: bool = False
+
+class AccountInfoPrivate:
     """Private account data."""
-    launcher_id: str = ""
-    name: str = ""
-    email: str = ""
+    salt: str = ""
+    password_hash: str = ""
     created_on: str = ""
-    settings: dict = field(default_factory=dict)
+    last_modified: str = ""
+
+
+# Calling .to_json() on this class excludes fields from AccountInfoPrivate
+@dataclass_json
+@dataclass
+class AccountInfo(AccountInfoPrivate):
+    """Public account data."""
+    launcher_id: str = ""
+    username: str = ""
+    settings: AccountSettings = AccountSettings()
 
 
 @dataclass_json
