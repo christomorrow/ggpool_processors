@@ -156,34 +156,31 @@ class ApiServer:
 
     async def get_redirect_login(self, request) -> web.Response:
         """Login as temporary session by checking the farmer's token signature."""
-
-        logging.info("Enter API /redirect_login")
         launcher_id: str = request.query["launcher_id"]
         launcher_id_bytes: bytes32 = hexstr_to_bytes(launcher_id)
 
-        """
-        authentication_token: uint64 = uint64(request.rel_url.query["authentication_token"])
-        authentication_token_error = check_authentication_token(
-            launcher_id_bytes, authentication_token, self.authentication_token_timeout
-        )
-        if authentication_token_error is not None:
-            return authentication_token_error
-
-        farmer_record: Dict = await self.store.get_farmer_login_record(launcher_id_bytes)
-        if farmer_record is None:
-            return error_response(
-                ResponseErrorCode.FARMER_NOT_KNOWN, f"Farmer with launcher_id {launcher_id_bytes.hex()} unknown."
+        if self.args.mode == "prod":
+            authentication_token: uint64 = uint64(request.rel_url.query["authentication_token"])
+            authentication_token_error = check_authentication_token(
+                launcher_id_bytes, authentication_token, self.authentication_token_timeout
             )
+            if authentication_token_error is not None:
+                return authentication_token_error
 
-        signature: G2Element = G2Element.from_bytes(hexstr_to_bytes(request.rel_url.query["signature"]))
-        message: bytes32 = std_hash(
-            AuthenticationPayload("get_login", launcher_id_bytes, self.default_target_puzzle_hash, authentication_token)
-        )
-        if not AugSchemeMPL.verify(farmer_record.authentication_public_key, message, signature):
-            return error_response(
-                ResponseErrorCode.REQUEST_FAILED,
-                f"Failed to verify signature {signature} for launcher_id {launcher_id_bytes.hex()}.")
-        """
+            farmer_record: Dict = await self.store.get_farmer_login_record(launcher_id_bytes)
+            if farmer_record is None:
+                return error_response(
+                    ResponseErrorCode.FARMER_NOT_KNOWN, f"Farmer with launcher_id {launcher_id_bytes.hex()} unknown."
+                )
+
+            signature: G2Element = G2Element.from_bytes(hexstr_to_bytes(request.rel_url.query["signature"]))
+            message: bytes32 = std_hash(
+                AuthenticationPayload("get_login", launcher_id_bytes, self.default_target_puzzle_hash, authentication_token)
+            )
+            if not AugSchemeMPL.verify(farmer_record.authentication_public_key, message, signature):
+                return error_response(
+                    ResponseErrorCode.REQUEST_FAILED,
+                    f"Failed to verify signature {signature} for launcher_id {launcher_id_bytes.hex()}.")
 
         await self.store.create_unregistered_account(launcher_id)
         expiration = datetime.now() + timedelta(minutes=30)
@@ -195,8 +192,10 @@ class ApiServer:
         session["launcher_id"] = launcher_id
         session["expiration"] = expiration.timestamp()
 
-        logging.info("Redirecting to farmer page")
-        raise web.HTTPFound(f"http://localhost:8080")
+        redirect_url = "https://ggpool.org"
+        if self.args.mode == "test":
+            redirect_url = "http://localhost:8080"
+        raise web.HTTPFound(redirect_url)
 
     async def post_login(self, request) -> web.Response:
         """Login using username/password when the farmer already has a registered account with us."""
@@ -204,7 +203,6 @@ class ApiServer:
         username = data.get('username')
         password = data.get('password')
         remember_me = data.get('rememberMe')
-        logging.info("Enter API /login, %s %s %s", username, password, remember_me)
 
         if not username or not password:
             return web.Response(status=HTTPStatus.BAD_REQUEST, text="username and password cannot be empty.")
@@ -216,8 +214,6 @@ class ApiServer:
         salted_password = (account.salt + password).encode('utf8')
         password_hash = sha512(salted_password).hexdigest()
         if password_hash != account.password_hash:
-            print("incoming password_hash: ", password_hash,
-                  "DB password_hash: ", account.password_hash)
             return web.Response(status=HTTPStatus.UNAUTHORIZED, text="Incorrect username or password.")
 
         now = datetime.now()
