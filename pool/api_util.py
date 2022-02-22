@@ -71,10 +71,6 @@ async def get_authorized_launcher_id(request: web.Request) -> Optional[str]:
     # this session, the key will no longer be there.
     if not expiration:
         return None
-
-    test_id = "b1b1e981da9c962d0a901461fa74391e5bca6824405acb7a75232d04b043a14b"
     now = datetime.now().timestamp()
-    if now < expiration and session.get("launcher_id") == test_id:
-        return test_id
-    #if now < expiration:
-    #    return session.get("launcher_id")
+    if now < expiration:
+        return session.get("launcher_id")
