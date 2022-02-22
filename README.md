@@ -8,8 +8,8 @@ python3 -m venv ./venv
 source ./venv/bin/activate
 pip install --upgrade pip
 pip install ../chia-blockchain/
+pip install discord.py==1.7.3
 pip install -r requirements.txt
-pip list package
 ```
 
 ## Run
@@ -35,8 +35,8 @@ python -m venv ./venv
 .\venv\Scripts\activate.ps1
 python -m pip install --upgrade pip
 pip install ../chia-blockchain/
+pip install discord.py==1.7.3
 pip install -r requirements.txt
-pip list package
 ```
 
 ### Run pyflakes
