@@ -38,7 +38,7 @@ from .store.api_store import ApiStore
 from .api_util import (
     get_authorized_launcher_id, get_ssl_context, ResponseErrorCode, error_response,
     obj_to_compressed_response)
-from .util import ExitSignal, StopWatch, check_authentication_token, create_task
+from .util import ExitSignal, StopWatch, check_authentication_token
 from .tools import loki_logger, discord_bot
 
 parser = argparse.ArgumentParser(description='Run API server.')
@@ -158,7 +158,21 @@ class ApiServer:
             new_settings.discord_verified = False
 
         await self.store.put_account_settings(launcher_id, new_settings)
-        create_task(self.verify_discord_username(launcher_id, new_settings))
+
+        async def verify_discord_username(launcher_id: str, settings: AccountSettings):
+            token = {"discord_ggbot_token": "OTQ0NzQzNTYwMTIzNjY2NDcz.YhGDAQ.h_qcpGIyRsqIymaJp6rq2hjDve0"}
+            dm_confirm = discord_bot.DiscordDMConfirm(token)
+            confirm_msg = "Please type YES to confirm your Discord username for notifications."
+            user_confirmed = await dm_confirm.send(settings.discord_username, confirm_msg)
+            if user_confirmed:
+                settings.discord_verified = True
+                await self.store.put_account_settings(launcher_id, settings)
+                dm = discord_bot.DiscordDM(token)
+                success_msg = "Your Discord username has been verified."
+                await dm.send(settings.discord_username, success_msg)
+
+        if not new_settings.discord_verified:
+            asyncio.create_task(verify_discord_username(launcher_id, new_settings))
         return web.Response()
 
 
@@ -281,16 +295,6 @@ class ApiServer:
 
         await self.store.reset_account_password(launcher_id, password)
         return web.Response()
-
-    async def verify_discord_username(self, launcher_id: str, settings: AccountSettings):
-        dm = discord_bot.DiscordDMConfirm(
-            {"discord_ggbot_token": "OTQ0NzQzNTYwMTIzNjY2NDcz.YhGDAQ.h_qcpGIyRsqIymaJp6rq2hjDve0"})
-        confirm_msg = "Please type 'yes' to confirm your Discord username for notifications."
-        user_confirmed = await dm.send(settings.discord_username, confirm_msg)
-        if user_confirmed:
-            await self.store.put_account_settings(launcher_id, settings)
-            success_msg = "Your Discord username has been verified."
-            dm.send(settings.discord_username, success_msg)
 
 
 async def start():

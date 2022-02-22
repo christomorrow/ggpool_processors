@@ -57,6 +57,38 @@ async def get_meme_url():
     return None
 
 
+class DiscordDM(discord.Client):
+    """Sends a private message to a user and ask for confirmation."""
+
+    def __init__(self, configs):
+        super().__init__(intents=intents)
+        self.token = configs['discord_ggbot_token']
+        self.message = ''
+        self.user_confirmed = False
+
+    async def on_ready(self):
+        await self.wait_until_ready()
+        name, discriminator = self.user_name.split('#')
+        user_id = discord.utils.get(self.get_all_members(), name=name, discriminator=discriminator).id
+        user = await self.fetch_user(user_id)
+        await user.send(self.message)
+        await self.close()
+
+    async def send(self, user_name: str, message: str):
+        """Sends a message and wait for confirmation.
+
+        Args:
+            user_name: String name with discriminator (ggman#1234).
+            message: A message to send privately to user.
+        Returns:
+            True if user confirmed, False otherwise.
+        """
+        self.user_name = user_name
+        self.message = message
+        await self.start(self.token)
+        return self.user_confirmed
+
+
 class DiscordDMConfirm(discord.Client):
     """Sends a private message to a user and ask for confirmation."""
 
@@ -79,7 +111,8 @@ class DiscordDMConfirm(discord.Client):
             response = await self.wait_for('message', timeout=30, check=check)
         except asyncio.TimeoutError:
             response = None
-        self.user_confirmed = response.content == 'yes'
+        if response:
+            self.user_confirmed = response.content == 'yes'
         await self.close()
 
     async def send(self, user_name: str, message: str):
