@@ -55,6 +55,7 @@ class ApiServer:
         self.host = self.config["api_server"]["server_host"]
         self.port = int(self.config["api_server"]["server_port"])
         self.args, _ = parser.parse_known_args()
+        self.dm_limiter = set()
 
     async def start(self):
         db_name = "chia" if self.args.mode == "prod" else "chia_staging"
@@ -160,16 +161,28 @@ class ApiServer:
         await self.store.put_account_settings(launcher_id, new_settings)
 
         async def verify_discord_username(launcher_id: str, settings: AccountSettings):
-            token = {"discord_ggbot_token": "OTQ0NzQzNTYwMTIzNjY2NDcz.YhGDAQ.h_qcpGIyRsqIymaJp6rq2hjDve0"}
-            dm_confirm = discord_bot.DiscordDMConfirm(token)
-            confirm_msg = "Please type YES to confirm your Discord username for notifications."
-            user_confirmed = await dm_confirm.send(settings.discord_username, confirm_msg)
-            if user_confirmed:
-                settings.discord_verified = True
-                await self.store.put_account_settings(launcher_id, settings)
-                dm = discord_bot.DiscordDM(token)
-                success_msg = "Your Discord username has been verified."
-                await dm.send(settings.discord_username, success_msg)
+            if launcher_id in self.dm_limiter:
+                return
+            self.dm_limiter.add(launcher_id)
+
+            try:
+                token = {"discord_ggbot_token": "OTQ0NzQzNTYwMTIzNjY2NDcz.YhGDAQ.h_qcpGIyRsqIymaJp6rq2hjDve0"}
+                dm_confirm = discord_bot.DiscordDMConfirm(token)
+                confirm_msg = "Please type YES to confirm your Discord username for notifications."
+                user_confirmed = await dm_confirm.send(settings.discord_username, confirm_msg)
+                if user_confirmed:
+                    settings.discord_verified = True
+                    await self.store.put_account_settings(launcher_id, settings)
+                    dm = discord_bot.DiscordDM(token)
+                    success_msg = "Your Discord username has been verified."
+                    await dm.send(settings.discord_username, success_msg)
+            except Exception as e:
+                logging.exception(e)
+            finally:
+                try:
+                    self.dm_limiter.remove(launcher_id)
+                except KeyError:
+                    pass
 
         if not new_settings.discord_verified:
             asyncio.create_task(verify_discord_username(launcher_id, new_settings))

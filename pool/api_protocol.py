@@ -122,6 +122,7 @@ class Leaderboard:
 
     leaders: List[Leader] = field(default_factory=list)
 
+
 @dataclass_json
 @dataclass
 class AccountSettings:
@@ -129,6 +130,8 @@ class AccountSettings:
     launcher_alias: str = ""
     discord_username: str = ""
     discord_verified: bool = False
+    enable_notify: bool = False  # TODO: Do we need granular notification settings?
+
 
 class AccountInfoPrivate:
     """Private account data."""
