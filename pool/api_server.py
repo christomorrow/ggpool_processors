@@ -149,13 +149,13 @@ class ApiServer:
         if not launcher_id:
             return web.Response(status=HTTPStatus.UNAUTHORIZED)
 
+        account_info = await self.store.get_account_info_for_launcher_id(launcher_id)
         data = await request.post()
         new_settings = AccountSettings.from_json(data.get("settings"))
-        account_info = await self.store.get_account_info_for_launcher_id(launcher_id)
+        new_settings.discord_verified = account_info.settings.discord_verified
+
         if (new_settings.discord_username != "" and
             new_settings.discord_username != account_info.settings.discord_username):
-            new_settings.discord_verified = False
-        if not account_info.settings.discord_verified:
             new_settings.discord_verified = False
 
         await self.store.put_account_settings(launcher_id, new_settings)
@@ -187,7 +187,6 @@ class ApiServer:
         if not new_settings.discord_verified:
             asyncio.create_task(verify_discord_username(launcher_id, new_settings))
         return web.Response()
-
 
     async def get_redirect_login(self, request) -> web.Response:
         """Login as temporary session by checking the farmer's token signature."""
@@ -269,7 +268,6 @@ class ApiServer:
 
     async def post_register(self, request) -> web.Response:
         """Allow a user to register if they have logged in via /api/redirect_login"""
-        logging.info("Enter API /register")
         # This checks whether the user's session is actually logged in.
         launcher_id: str = await get_authorized_launcher_id(request)
         if not launcher_id:
