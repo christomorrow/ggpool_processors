@@ -4,8 +4,11 @@ from enum import Enum
 import gzip
 import ssl
 from typing import Optional, Any
+import logging
+import traceback
 
 from aiohttp import web
+from aiohttp.web import middleware, HTTPRedirection
 from aiohttp_session import get_session
 from dataclasses_json import dataclass_json
 
@@ -52,11 +55,6 @@ def get_ssl_context(config):
     return ssl_context
 
 
-def add_cors_header(response: web.Response) -> web.Response:
-    response.headers["Access-Control-Allow-Origin"] = "*"
-    return response
-
-
 def error_response(code: ResponseErrorCode, message: str):
     error: ErrorResponse = ErrorResponse(code.value, message)
     return obj_to_response(error)
@@ -74,3 +72,36 @@ async def get_authorized_launcher_id(request: web.Request) -> Optional[str]:
     now = datetime.now().timestamp()
     if now < expiration:
         return session.get("launcher_id")
+
+
+@middleware
+async def session_middleware(request, handler):
+    session = await get_session(request)
+    expiration = session.get("expiration")
+
+    if expiration:
+        now = datetime.now().timestamp()
+        if now > expiration:
+            session.invalidate()
+
+    return await handler(request)
+
+
+@middleware
+async def error_handler_middleware(request, handler):
+    try:
+        resp = await handler(request)
+        if resp is None:
+            resp = {}
+    except HTTPRedirection as e:
+        raise e
+    except Exception as e:
+        tb = traceback.format_exc()
+        logging.error(f"API: {request.url}. Error while handling message: {tb}")
+        # TODO: Don't send internal error message.
+        if len(e.args) > 0:
+            resp = error_response(ResponseErrorCode.SERVER_EXCEPTION, f"{e.args[0]}")
+        else:
+            resp = error_response(ResponseErrorCode.SERVER_EXCEPTION, f"{e}")
+
+    return resp

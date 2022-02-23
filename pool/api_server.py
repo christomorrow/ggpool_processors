@@ -21,6 +21,7 @@ import aiohttp
 from aiohttp import web
 from aiohttp_session import get_session, setup
 from aiohttp_session.cookie_storage import EncryptedCookieStorage
+from aiohttp_middlewares import cors_middleware
 
 from chia.protocols.pool_protocol import AuthenticationPayload
 from chia.util.byte_types import hexstr_to_bytes
@@ -33,11 +34,10 @@ from chia.util.hash import std_hash
 from .api_protocol import (
         AccountSettings, GlobalInfo, PoolInfo, Leaderboard, FarmerInfo, PublicInfo)
 from .exception import GGStatusException
-from .middleware import error_handler_middleware, session_middleware, cors_middleware
 from .store.api_store import ApiStore
 from .api_util import (
     get_authorized_launcher_id, get_ssl_context, ResponseErrorCode, error_response,
-    obj_to_compressed_response)
+    obj_to_compressed_response, error_handler_middleware, session_middleware)
 from .util import ExitSignal, StopWatch, check_authentication_token
 from .tools import loki_logger, discord_bot
 
@@ -226,11 +226,7 @@ class ApiServer:
         # the browser client will not receive a session cookie.
         session["launcher_id"] = launcher_id
         session["expiration"] = expiration.timestamp()
-
-        redirect_url = "https://ggpool.org"
-        if self.args.mode == "test":
-            redirect_url = "http://localhost:8080"
-        raise web.HTTPFound(redirect_url)
+        raise web.HTTPFound(f"/farmer/{launcher_id}")
 
     async def post_login(self, request) -> web.Response:
         """Login using username/password when the farmer already has a registered account with us."""
@@ -319,9 +315,14 @@ async def start():
     app = web.Application()
     # TODO: Where to secure this encryption key?
     setup(app, EncryptedCookieStorage(b"TODO FIXME I'm insecure 32-chars"))
-    app.middlewares.append(session_middleware)
+
     if allow_cors:
-        app.middlewares.append(cors_middleware)
+        app.middlewares.append(cors_middleware(
+            allow_all=True,
+            allow_credentials=True,
+        ))
+
+    app.middlewares.append(session_middleware)
     app.middlewares.append(error_handler_middleware)
     app.add_routes(
         [
@@ -339,10 +340,13 @@ async def start():
             web.post("/api/reset_password", api_server.post_reset_password)
         ]
     )
+
     if api_server.args.mode == "test":
         try:
-            app.add_routes([web.get("/", api_server.index)])
-            app.router.add_static('/', api_server.config["home_page"])
+            pass
+            # Enable this as needed, since we can now use CORS with credentials.
+            #app.add_routes([web.get("/", api_server.index)])
+            #app.router.add_static('/', api_server.config["home_page"])
         except ValueError as e:
             logging.error(e)
 

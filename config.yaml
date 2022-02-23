@@ -48,7 +48,7 @@ pool_url:
 
 home_page: /var/www/ggpool.org/dist
 api_server:
-  server_host: 127.0.0.1
+  server_host: localhost  # Make sure to use localhost and not 127.0.0.1 for CORS and cookies to work.
   server_port: 8080
   server_use_ssl: false  # We will use SSL ca from Lightsail loadbalancer instead.
 
