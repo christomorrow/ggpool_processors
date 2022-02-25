@@ -125,7 +125,7 @@ class Leaderboard:
 
 @dataclass_json
 @dataclass
-class AccountSettings:
+class AccountSetting:
     """Customizable account settings. This will be stored in the DB as a JSON blob."""
     launcher_alias: str = ""
     discord_username: str = ""
@@ -146,9 +146,20 @@ class AccountInfoPrivate:
 @dataclass
 class AccountInfo(AccountInfoPrivate):
     """Public account data."""
+
+    @dataclass
+    class Harvester(BaseData):
+        @dataclass
+        class HarvesterSetting:
+            name: str = ""
+            hide: bool = False
+        id: str = ""
+        setting: HarvesterSetting = HarvesterSetting()
+
     launcher_id: str = ""
     username: str = ""
-    settings: AccountSettings = AccountSettings()
+    setting: AccountSetting = AccountSetting()
+    harvesters: List[Harvester] = field(default_factory=list)
 
 
 @dataclass_json
@@ -229,6 +240,7 @@ class FarmerInfo:
         partials: List[Partial] = field(default_factory=list)
         difficulty: int = 0  # Harvester current difficultly settings.
         healths: List[Health] = field(default_factory=list)
+        hide: bool = False  # Whether to show obsolete harvester or not.
 
     @dataclass
     class Earning(BaseData):

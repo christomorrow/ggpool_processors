@@ -1,4 +1,4 @@
-from typing import Optional, Any
+from typing import Optional, Any, List
 import aiomysql
 from hashlib import sha512
 from http import HTTPStatus
@@ -8,7 +8,7 @@ from uuid import uuid4
 from aiocache import cached, Cache
 from blspy import G1Element
 
-from ..api_protocol import AccountSettings, FarmerInfo, GlobalInfo, PublicInfo, AccountInfo
+from ..api_protocol import AccountSetting, FarmerInfo, GlobalInfo, PublicInfo, AccountInfo
 from .pool_store import PoolStore
 from .. import api_protocol
 from ..exception import GGStatusException
@@ -87,8 +87,7 @@ class ApiStore(PoolStore):
 
     async def get_account_info_for_launcher_id(self, launcher_id: str) -> AccountInfo:
         query_template = (
-                "SELECT launcher_id, username, settings, salt, password_hash, created_on, last_modified "
-                "FROM accounts WHERE launcher_id=%s")
+                "SELECT launcher_id, username, settings, salt, password_hash, created_on, last_modified, harvesters FROM accounts WHERE launcher_id=%s")
         query_params = (launcher_id,)
         async with self.pool() as (connection, cursor):
             await cursor.execute(query_template, query_params)
@@ -98,11 +97,12 @@ class ApiStore(PoolStore):
             account = AccountInfo()
             account.launcher_id = row[0]
             account.username = row[1]
-            account.settings = AccountSettings.from_json(row[2])
+            account.setting = AccountSetting.from_json(row[2])
             account.salt = row[3]
             account.password_hash = row[4]
             account.created_on = row[5]
             account.last_modified = row[6]
+            account.harvesters = [AccountInfo.Harvester.from_dict(h) for h in  json.loads(row[7])]
             return account
 
     async def get_account_info_for_username(self, username: str) -> AccountInfo:
@@ -118,25 +118,43 @@ class ApiStore(PoolStore):
             account = AccountInfo()
             account.launcher_id = row[0]
             account.username = row[1]
-            account.settings = AccountSettings.from_json(row[2])
+            account.setting = AccountSetting.from_json(row[2])
             account.salt = row[3]
             account.password_hash = row[4]
             account.created_on = row[5]
             account.last_modified = row[6]
             return account
 
-    async def put_account_settings(self, launcher_id: str, new_settings: AccountSettings):
-        query_template = "UPDATE accounts SET settings=%s WHERE launcher_id=%s"
-        query_params = (AccountSettings.to_json(new_settings), launcher_id)
+    async def get_account_harvesters(self, launcher_id: str) -> List[AccountInfo.Harvester]:
+        query_template = ("SELECT harvesters FROM accounts WHERE launcher_id=%s", launcher_id)
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(*query_template)
+            row = await cursor.fetchone()
+            if not row:
+                return None
+            return [AccountInfo.Harvester.from_dict(h) for h in  json.loads(row[0])]
+
+    async def put_account_harvesters(self, launcher_id: str, harvesters: List[AccountInfo.Harvester]):
+        query_template = "UPDATE accounts SET harvesters=%s WHERE launcher_id=%s"
+        query_params = (json.dumps([h.to_dict() for h in harvesters]), launcher_id)
         async with self.pool() as (connection, cursor):
             await cursor.execute(query_template, query_params)
+            await connection.commit()
+
+    async def put_account_settings(self, launcher_id: str, new_settings: AccountSetting):
+        query_template = "UPDATE accounts SET settings=%s WHERE launcher_id=%s"
+        query_params = (AccountSetting.to_json(new_settings), launcher_id)
+        async with self.pool() as (connection, cursor):
+            await cursor.execute(query_template, query_params)
+            await connection.commit()
 
     async def create_unregistered_account(self, launcher_id: str):
-        settings = AccountSettings()
+        settings = AccountSetting()
         query_template = "INSERT IGNORE INTO accounts (launcher_id, settings) VALUES (%s, %s)"
-        query_params = (launcher_id, AccountSettings.to_json(settings))
+        query_params = (launcher_id, AccountSetting.to_json(settings))
         async with self.pool() as (connection, cursor):
             await cursor.execute(query_template, query_params)
+            await connection.commit()
 
     async def reset_account_password(self, launcher_id: str, password: str):
         salt = str(uuid4())
@@ -146,6 +164,7 @@ class ApiStore(PoolStore):
         query_params = (salt, password_hash, launcher_id)
         async with self.pool() as (connection, cursor):
             await cursor.execute(query_template, query_params)
+            await connection.commit()
 
     async def register_account(self, launcher_id: str, username: str, password: str):
         account = await self.get_account_info_for_launcher_id(launcher_id)
@@ -165,3 +184,4 @@ class ApiStore(PoolStore):
         query_params = (username, salt, password_hash, launcher_id)
         async with self.pool() as (connection, cursor):
             await cursor.execute(query_template, query_params)
+            await connection.commit()

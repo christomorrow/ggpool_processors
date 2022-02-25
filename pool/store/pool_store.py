@@ -28,7 +28,7 @@ from ..record import (
     FarmerRecord, PendingPartialRecord, CollectedCoinRecord,
     FarmerXchRecord, TestResultRecord, StatResultRecord, VmConfig, PendingPayoutRecord)
 from ..util import maybe_to_number, datetime_format_iso, datetime_utcnow_iso, datetime_format
-from ..api_protocol import FarmerInfo, PoolInfo
+from ..api_protocol import FarmerInfo, PoolInfo, AccountInfo
 from .promotion_record import Promotion
 from . import promotion_record
 from .. import api_protocol
@@ -884,3 +884,17 @@ class PoolStore(MysqlStore):
                 [batch_id] + payout_ids)
             await connection.commit()
             return batch_id
+
+    async def get_all_account_infos(self) -> Dict[str, AccountInfo]:
+        """Get only account settings."""
+        async with self.pool() as (connection, cursor):
+            await cursor.execute("SELECT launcher_id, settings, harvesters FROM accounts")
+            rows = await cursor.fetchall()
+            account_infos = {}
+            for row in rows:
+                account = AccountInfo()
+                account.launcher_id = row[0]
+                account.setting = AccountSetting.from_json(row[1])
+                account.harvesters = [AccountInfo.Harvester.from_dict(h) for h in  json.loads(row[2])]
+                account_infos[row[0]] = account
+            return account_infos

@@ -58,7 +58,7 @@ async def get_meme_url():
 
 
 class DiscordDM(discord.Client):
-    """Sends a private message to a user and ask for confirmation."""
+    """Sends a single private message to a Discord user."""
 
     def __init__(self, configs):
         super().__init__(intents=intents)
@@ -90,7 +90,7 @@ class DiscordDM(discord.Client):
 
 
 class DiscordDMConfirm(discord.Client):
-    """Sends a private message to a user and ask for confirmation."""
+    """Sends a private message to a user and wait for 'yes' or 'no' confirmation."""
 
     def __init__(self, configs):
         super().__init__(intents=intents)
@@ -111,8 +111,7 @@ class DiscordDMConfirm(discord.Client):
             response = await self.wait_for('message', timeout=30, check=check)
         except asyncio.TimeoutError:
             response = None
-        if response:
-            self.user_confirmed = response.content == 'yes'
+        self.user_confirmed = response and response.content == 'yes'
         await self.close()
 
     async def send(self, user_name: str, message: str):

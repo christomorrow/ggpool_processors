@@ -136,6 +136,7 @@ class PoolService(pool.Pool):
         while not await exit_watcher.is_set():
             try:
                 farmers, farmer_row_dict = await self.store.get_all_farmer_data(farmers)
+                account_infos = await self.store.get_all_account_infos()
                 partials, timestamps.partial = await self.store.get_recent_partials(timestamps.partial)
                 payouts, timestamps.payout = await self.store.get_recent_payouts(timestamps.payout)
                 global_points = max(sum(f.points for f in farmers), 1)
@@ -152,11 +153,13 @@ class PoolService(pool.Pool):
                         global_points,
                         payouts.get(farmer.launcher_id, []),
                         farmer_row_dict[farmer.launcher_id],
-                        farmer_ranks[farmer.launcher_id])
+                        farmer_ranks[farmer.launcher_id],
+                        account_infos.get(farmer.launcher_id))
                     self.compute_harvester_info(
                         farmer,
                         partials.get(farmer.launcher_id, {}),
-                        harvester_data.get(farmer.launcher_id, {}))
+                        harvester_data.get(farmer.launcher_id, {}),
+                        account_infos.get(farmer.launcher_id))
 
                 await self.compute_leaderboard_info(farmers)  # Done after compute_farmer_statistics.
                 await self.compute_pool_netspace(farmers, farmer_row_dict)
@@ -297,7 +300,9 @@ class PoolService(pool.Pool):
                 )
         await self.store.update_pool_data("Leaderboard", leaderboard)
 
-    def compute_farmer_statistics(self, farmer, global_points, payouts, row_dict, rank):
+    def compute_farmer_statistics(self, farmer, global_points, payouts, row_dict, rank, account_info):
+        if account_info:
+            farmer.alias = account_info.setting.launcher_alias
         farmer.rank = rank
         farmer.share_percent = round((farmer.points / float(global_points)) * 100, 4)
 
@@ -373,14 +378,19 @@ class PoolService(pool.Pool):
 
         harvester.plot_sizes = [p for p in harvester.plot_sizes if within_24_hour(p.date)]
 
-    def compute_harvester_info(self, farmer, harvester_partials, harvester_data):
+    def compute_harvester_info(self, farmer, harvester_partials, harvester_data, account_info):
         existing_ids = set(h.harvester_id for h in farmer.harvesters)
         for harvester_id in harvester_partials.keys():
             if harvester_id not in existing_ids:
                 farmer.harvesters.append(FarmerInfo.Harvester(harvester_id=harvester_id))
 
+        settings =  {h.id: h.setting for h in account_info.harvesters} if account_info else {}
+
         for harvester in farmer.harvesters:
-            harvester.alias = harvester_data.get("alias", "")
+            setting = settings.get(harvester.harvester_id)
+            if setting:
+                harvester.alias = setting.name
+
             partials = harvester_partials.get(harvester.harvester_id, [])
             partial_dates = set(p.date for p in partials)
             harvester.partials = [p for p in harvester.partials if p.date not in partial_dates]
@@ -398,6 +408,12 @@ class PoolService(pool.Pool):
 
             harvester.valid_partial = sum(1 for p in harvester.partials if p.valid != -1)
             harvester.invalid_partial = len(harvester.partials) - harvester.valid_partial
+
+            # If there are partials within the last minute, show harvester, otherwise go with settings.
+            if within_minute(harvester.last_seen, 1):
+                harvester.hide = False
+            elif setting:
+                harvester.hide = setting.hide
 
         # Remove obsolete harvester.
         min_obsolete_harvester_days = 7
@@ -535,14 +551,11 @@ def within_24_hour(past_date_str):
     return within_day(past_date_str, 1)
 
 
-def within_minute(past_date_str, minutes):
+def within_minute(past_date_str, minutes: int):
     if not past_date_str:
         return False
     difference = datetime_utcnow() - dateutil_parser.parse(past_date_str)
     return difference.total_seconds() / 60 <= minutes
-
-    now_bucket = math.floor((datetime_utcnow().timestamp() / 60) / minutes)
-    date = dateutil_parser.parse(past_date_str)
 
 
 def new_day(past_date_str):

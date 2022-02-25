@@ -19,6 +19,13 @@ LIMIT_DICT = {
     'put_farmer/launcher_id': LRUCache(CACHE_SIZE),
     'get_login/launcher_id': LRUCache(CACHE_SIZE),
     'post_partial/launcher_id': LRUCache(CACHE_SIZE),
+    'get_account_info/launcher_id': LRUCache(CACHE_SIZE),
+    'put_account_info/launcher_id': LRUCache(CACHE_SIZE),
+    'get_redirect_login/launcher_id': LRUCache(CACHE_SIZE),
+    'post_login/launcher_id': LRUCache(CACHE_SIZE),
+    'post_register/launcher_id': LRUCache(CACHE_SIZE),
+    'post_reset_password/launcher_id': LRUCache(CACHE_SIZE),
+    'post_login/username': LRUCache(CACHE_SIZE),
 }
 
 

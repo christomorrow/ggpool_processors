@@ -57,6 +57,7 @@ async def create_table(loop, clear_table, db_name):
                 "username VARCHAR(128) UNIQUE,"  # This field will be non-NULL if the user has an account
                 "settings JSON DEFAULT ('{}'),"
                 # following fields are internal only
+                "harvesters JSON DEFAULT ('[]'),"
                 "salt VARCHAR(36),"
                 "password_hash VARCHAR(128),"
                 "created_on DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,"

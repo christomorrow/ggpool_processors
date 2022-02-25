@@ -32,7 +32,7 @@ from chia.util.bech32m import decode_puzzle_hash
 from chia.util.hash import std_hash
 
 from .api_protocol import (
-        AccountSettings, GlobalInfo, PoolInfo, Leaderboard, FarmerInfo, PublicInfo)
+        AccountInfo, AccountSetting, GlobalInfo, PoolInfo, Leaderboard, FarmerInfo, PublicInfo)
 from .exception import GGStatusException
 from .store.api_store import ApiStore
 from .api_util import (
@@ -40,6 +40,8 @@ from .api_util import (
     obj_to_compressed_response, error_handler_middleware, session_middleware)
 from .util import ExitSignal, StopWatch, check_authentication_token
 from .tools import loki_logger, discord_bot
+from .rate_limiter import too_soon, Limit
+from .live_test_case import LiveStat
 
 parser = argparse.ArgumentParser(description='Run API server.')
 parser.add_argument('--mode', type=str, default="test", choices=["test", "sim", "prod"],
@@ -67,6 +69,9 @@ class ApiServer:
             self.store.hostname,
             self.__class__.__name__,
             self.args.mode)
+        self.stat = LiveStat(self.__class__.__name__, self.store, self.config)
+        await self.stat.start()
+
         # The time in minutes for an authentication token to be valid. See "Farmer authentication"
         # in SPECIFICATION.md
         self.authentication_token_timeout: uint8 = self.config["authentication_token_timeout"]
@@ -135,45 +140,54 @@ class ApiServer:
             return error_response(ResponseErrorCode.FARMER_NOT_KNOWN, "Unknown farmer.")
         return obj_to_compressed_response(farmer)
 
+    @Limit(max_calls=500)
     async def get_account_info(self, request: web.Request) -> web.Response:
         """Return a logged in user's private account information."""
         launcher_id: str = await get_authorized_launcher_id(request)
         if launcher_id:
+            if too_soon('get_account_info/launcher_id', launcher_id, 1, 1):
+                return error_response(ResponseErrorCode.REQUEST_FAILED, f"Too many request.")
             account_info = await self.store.get_account_info_for_launcher_id(launcher_id)
             return obj_to_compressed_response(account_info)
         return web.Response(status=HTTPStatus.NO_CONTENT)
 
+    @Limit(max_calls=500)
     async def put_account_info(self, request: web.Request) -> web.Response:
         """Return a logged in user's private account information."""
         launcher_id: str = await get_authorized_launcher_id(request)
         if not launcher_id:
             return web.Response(status=HTTPStatus.UNAUTHORIZED)
+        if too_soon('put_account_info/launcher_id', launcher_id, 1, 1):
+            return error_response(ResponseErrorCode.REQUEST_FAILED, f"Too many request.")
 
-        account_info = await self.store.get_account_info_for_launcher_id(launcher_id)
         data = await request.post()
-        new_settings = AccountSettings.from_json(data.get("settings"))
-        new_settings.discord_verified = account_info.settings.discord_verified
+        if data.get("setting"):
+            new_settings = AccountSetting.from_json(data.get("setting"))
+            account_info = await self.store.get_account_info_for_launcher_id(launcher_id)
+            new_settings.discord_verified = account_info.settings.discord_verified
+            if (new_settings.discord_username != "" and
+                new_settings.discord_username != account_info.setting.discord_username):
+                new_settings.discord_verified = False
+            if not account_info.setting.discord_verified:
+                new_settings.discord_verified = False
+            await self.store.put_account_settings(launcher_id, new_settings)
 
-        if (new_settings.discord_username != "" and
-            new_settings.discord_username != account_info.settings.discord_username):
-            new_settings.discord_verified = False
+        if data.get("harvester"):
+            return await self.update_harvester_setting(launcher_id, data)
 
-        await self.store.put_account_settings(launcher_id, new_settings)
-
-        async def verify_discord_username(launcher_id: str, settings: AccountSettings):
+        async def verify_discord_username(launcher_id: str, settings: AccountSetting):
             if launcher_id in self.dm_limiter:
                 return
             self.dm_limiter.add(launcher_id)
 
             try:
-                token = {"discord_ggbot_token": "OTQ0NzQzNTYwMTIzNjY2NDcz.YhGDAQ.h_qcpGIyRsqIymaJp6rq2hjDve0"}
-                dm_confirm = discord_bot.DiscordDMConfirm(token)
+                dm_confirm = discord_bot.DiscordDMConfirm(self.config)
                 confirm_msg = "Please type YES to confirm your Discord username for notifications."
                 user_confirmed = await dm_confirm.send(settings.discord_username, confirm_msg)
                 if user_confirmed:
                     settings.discord_verified = True
                     await self.store.put_account_settings(launcher_id, settings)
-                    dm = discord_bot.DiscordDM(token)
+                    dm = discord_bot.DiscordDM(self.config)
                     success_msg = "Your Discord username has been verified."
                     await dm.send(settings.discord_username, success_msg)
             except Exception as e:
@@ -188,10 +202,39 @@ class ApiServer:
             asyncio.create_task(verify_discord_username(launcher_id, new_settings))
         return web.Response()
 
+    async def update_harvester_setting(self, launcher_id: str, data: Dict) -> web.Response:
+        """Updates a single harvester settings."""
+        new_harvester = AccountInfo.Harvester.from_json(data.get("harvester"))
+        # TODO: Validate new_harvester.
+        harvesters = await self.store.get_account_harvesters(launcher_id)
+
+        def update_successful():
+            found_harvesters = [h for h in harvesters if h.id == new_harvester.id]
+            if found_harvesters:
+                found_harvesters[0].setting = new_harvester.setting
+            else:
+                # TODO: Recreate AccountInfo.Harvester from new_harvester if needed.
+                harvesters.append(new_harvester)
+            # We won't bother checking if farmer's harvester exists.  We'll save validated harvester
+            # settings coming from the user but add a hard check here for absurd values.
+            if len(harvesters) > 100:
+                logging.error(
+                    "Found farmer %s with more than 100 harvesters.  Not updating. Please review.",
+                    launcher_id)
+                return False
+            return True
+
+        if update_successful():
+            await self.store.put_account_harvesters(launcher_id, harvesters)
+        return web.Response()
+
+    @Limit(max_calls=100)
     async def get_redirect_login(self, request) -> web.Response:
         """Login as temporary session by checking the farmer's token signature."""
         launcher_id: str = request.query["launcher_id"]
         launcher_id_bytes: bytes32 = hexstr_to_bytes(launcher_id)
+        if too_soon('get_redirect_login/launcher_id', launcher_id, 1, 1):
+            return error_response(ResponseErrorCode.REQUEST_FAILED, f"Too many request.")
 
         if self.args.mode == "prod":
             authentication_token: uint64 = uint64(request.rel_url.query["authentication_token"])
@@ -227,6 +270,7 @@ class ApiServer:
         session["expiration"] = expiration.timestamp()
         raise web.HTTPFound(f"/farmer/{launcher_id}")
 
+    @Limit(max_calls=100)
     async def post_login(self, request) -> web.Response:
         """Login using username/password when the farmer already has a registered account with us."""
         data = await request.post()
@@ -236,6 +280,9 @@ class ApiServer:
 
         if not username or not password:
             return web.Response(status=HTTPStatus.BAD_REQUEST, text="username and password cannot be empty.")
+
+        if too_soon('post_login/username', username, 1, 1):
+            return error_response(ResponseErrorCode.REQUEST_FAILED, f"Too many request.")
 
         account = await self.store.get_account_info_for_username(username)
         if not account:
@@ -266,12 +313,16 @@ class ApiServer:
         session.invalidate()
         return web.Response()
 
+    @Limit(max_calls=100)
     async def post_register(self, request) -> web.Response:
         """Allow a user to register if they have logged in via /api/redirect_login"""
         # This checks whether the user's session is actually logged in.
         launcher_id: str = await get_authorized_launcher_id(request)
         if not launcher_id:
             return web.Response(status=HTTPStatus.FORBIDDEN, text="You are not logged in.")
+
+        if too_soon('post_register/launcher_id', launcher_id, 1, 1):
+            return error_response(ResponseErrorCode.REQUEST_FAILED, f"Too many request.")
 
         data = await request.post()
         username = data.get("username")
@@ -289,10 +340,14 @@ class ApiServer:
             return web.Response(status=e.status, text=str(e))
         return web.Response()
 
+    @Limit(max_calls=100)
     async def post_reset_password(self, request) -> web.Response:
         launcher_id: str = await get_authorized_launcher_id(request)
         if not launcher_id:
             return web.Response(status=HTTPStatus.UNAUTHORIZED)
+
+        if too_soon('post_reset_password/launcher_id', launcher_id, 1, 1):
+            return error_response(ResponseErrorCode.REQUEST_FAILED, f"Too many request.")
 
         data = await request.post()
         password = data.get("password")
