@@ -164,7 +164,7 @@ class ApiServer:
         if data.get("setting"):
             new_settings = AccountSetting.from_json(data.get("setting"))
             account_info = await self.store.get_account_info_for_launcher_id(launcher_id)
-            new_settings.discord_verified = account_info.settings.discord_verified
+            new_settings.discord_verified = account_info.setting.discord_verified
             if (new_settings.discord_username != "" and
                 new_settings.discord_username != account_info.setting.discord_username):
                 new_settings.discord_verified = False
@@ -198,7 +198,7 @@ class ApiServer:
                 except KeyError:
                     pass
 
-        if not new_settings.discord_verified:
+        if new_settings.discord_username and not new_settings.discord_verified:
             asyncio.create_task(verify_discord_username(launcher_id, new_settings))
         return web.Response()
 
