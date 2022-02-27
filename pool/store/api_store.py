@@ -87,7 +87,8 @@ class ApiStore(PoolStore):
 
     async def get_account_info_for_launcher_id(self, launcher_id: str) -> AccountInfo:
         query_template = (
-                "SELECT launcher_id, username, settings, salt, password_hash, created_on, last_modified, harvesters FROM accounts WHERE launcher_id=%s")
+                "SELECT launcher_id, username, settings, salt, password_hash, created_on, last_modified, "
+                "harvesters FROM accounts WHERE launcher_id=%s")
         query_params = (launcher_id,)
         async with self.pool() as (connection, cursor):
             await cursor.execute(query_template, query_params)

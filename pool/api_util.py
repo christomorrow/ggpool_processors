@@ -3,9 +3,11 @@ from datetime import datetime
 from enum import Enum
 import gzip
 import ssl
-from typing import Optional, Any
+from typing import Optional, Any, List
 import logging
 import traceback
+import re
+from http import HTTPStatus
 
 from aiohttp import web
 from aiohttp.web import middleware, HTTPRedirection
@@ -13,18 +15,82 @@ from aiohttp_session import get_session
 from dataclasses_json import dataclass_json
 
 
-class ResponseErrorCode(Enum):
-    SERVER_EXCEPTION = 1
-    REQUEST_FAILED = 2
-    FARMER_NOT_KNOWN = 3
+class InputValidator:
+
+    def __init__(self):
+        self.value = None
+
+    @classmethod
+    def validate(cls, value):
+        instance = cls()
+        instance.value = value
+        instance._validate()
+
+    def _validate(self):
+        raise NotImplementedError("Must be implemented by child class.")
+
+    def str_length(self, min: int, max: int):
+        assert len(self.value) >= min, f"Must be longer than {min}"
+        assert len(self.value) <= max, f"Must be shorter than {max}"
+
+    def str_not_empty(self):
+        assert self.value is not None, "Must not be empty."
+        if type(self.value) == "str":
+            assert len(self.value) > 0, "Must not be empty."
+
+    def num_in_range(self, min: int, max: int):
+        assert self.value >= min, f"Must be greater than {min}."
+        assert self.value <= max, f"Must be less than {max}."
+
+    def char_blacklist(self, chars: List):
+        for c in chars:
+            assert c not in self.value, f"{c} is not allowed."
+
+    def alphanumeric_underscore(self):
+        assert re.search(r"^[A-Za-z0-9_]+$", self.value), "Only alphanumeric and underscore are allowed."
+
+    def only_ascii(s):
+        return all(ord(c) < 128 for c in self.value)
 
 
-@dataclass_json
-@dataclass
-class ErrorResponse:
-    def __init__(self, error_code, error_message):
-        self.error_code: int = error_code
-        self.error_message: Optional[str] = error_message
+class UsernameValidator(InputValidator):
+    def _validate(self):
+        self.str_not_empty()
+        self.str_length(8, 64)
+        self.alphanumeric_underscore()
+
+
+class PasswordValidator(InputValidator):
+    def _validate(self):
+        self.str_not_empty()
+        self.str_length(8, 256)
+
+
+class HarvesterAliasValidator(InputValidator):
+    def _validate(self):
+        if not self.value:
+            return
+        self.str_length(1, 32)
+        self.alphanumeric_underscore()
+
+
+class LauncherAliasValidator(InputValidator):
+    def _validate(self):
+        if not self.value:
+            return
+        self.str_length(1, 32)
+        # More relax with launcher alias so people can express themselves.
+        assert self.only_ascii(), "Invalid characters."
+
+
+class DiscordUsernameValidator(InputValidator):
+    def _validate(self):
+        # Empty value meaning user wants to unlink from discord name.
+        if not self.value:
+            return
+        self.str_length(4, 64)
+        parts = self.value.split("#")
+        assert re.search(r"^.{3,32}#[0-9]{4}$", self.value), "Invalid Discord username. Expected format: name#1234"
 
 
 def obj_to_response(o: Any) -> web.Response:
@@ -53,11 +119,6 @@ def get_ssl_context(config):
     ssl_context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
     ssl_context.load_cert_chain(config["server"]["server_ssl_crt"], config["server"]["server_ssl_key"])
     return ssl_context
-
-
-def error_response(code: ResponseErrorCode, message: str):
-    error: ErrorResponse = ErrorResponse(code.value, message)
-    return obj_to_response(error)
 
 
 async def get_authorized_launcher_id(request: web.Request) -> Optional[str]:
@@ -95,13 +156,15 @@ async def error_handler_middleware(request, handler):
             resp = {}
     except HTTPRedirection as e:
         raise e
+    except AssertionError as e:
+        resp = web.Response(status=HTTPStatus.BAD_REQUEST, text=f"{e}")
     except Exception as e:
         tb = traceback.format_exc()
         logging.error(f"API: {request.url}. Error while handling message: {tb}")
-        # TODO: Don't send internal error message.
-        if len(e.args) > 0:
-            resp = error_response(ResponseErrorCode.SERVER_EXCEPTION, f"{e.args[0]}")
-        else:
-            resp = error_response(ResponseErrorCode.SERVER_EXCEPTION, f"{e}")
-
+        # Don't send internal error message.
+        #if len(e.args) > 0:
+        #    resp = error_response(ResponseErrorCode.SERVER_EXCEPTION, f"{e.args[0]}")
+        #else:
+        #    resp = error_response(ResponseErrorCode.SERVER_EXCEPTION, f"{e}")
+        resp = web.Response(status=HTTPStatus.INTERNAL_SERVER_ERROR, text="Request failed.")
     return resp

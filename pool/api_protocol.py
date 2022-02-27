@@ -129,7 +129,6 @@ class AccountSetting:
     """Customizable account settings. This will be stored in the DB as a JSON blob."""
     launcher_alias: str = ""
     discord_username: str = ""
-    discord_verified: bool = False
     enable_notify: bool = False  # TODO: Do we need granular notification settings?
 
 
@@ -160,6 +159,7 @@ class AccountInfo(AccountInfoPrivate):
     username: str = ""
     setting: AccountSetting = AccountSetting()
     harvesters: List[Harvester] = field(default_factory=list)
+    discord_verified: bool = False
 
 
 @dataclass_json

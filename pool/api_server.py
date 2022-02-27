@@ -36,12 +36,14 @@ from .api_protocol import (
 from .exception import GGStatusException
 from .store.api_store import ApiStore
 from .api_util import (
-    get_authorized_launcher_id, get_ssl_context, ResponseErrorCode, error_response,
-    obj_to_compressed_response, error_handler_middleware, session_middleware)
+    get_authorized_launcher_id, get_ssl_context, obj_to_compressed_response,
+    error_handler_middleware, session_middleware, UsernameValidator, PasswordValidator,
+    HarvesterAliasValidator, LauncherAliasValidator, DiscordUsernameValidator)
 from .util import ExitSignal, StopWatch, check_authentication_token
 from .tools import loki_logger, discord_bot
 from .rate_limiter import too_soon, Limit
 from .live_test_case import LiveStat
+
 
 parser = argparse.ArgumentParser(description='Run API server.')
 parser.add_argument('--mode', type=str, default="test", choices=["test", "sim", "prod"],
@@ -137,7 +139,7 @@ class ApiServer:
             launcher_id = launcher_id[2:]
         farmer: FarmerInfo = await self.store.get_farmer_data(launcher_id)
         if not farmer:
-            return error_response(ResponseErrorCode.FARMER_NOT_KNOWN, "Unknown farmer.")
+            return web.Response(status=HTTPStatus.BAD_REQUEST, text="Unknown farmer.")
         return obj_to_compressed_response(farmer)
 
     @Limit(max_calls=500)
@@ -146,7 +148,7 @@ class ApiServer:
         launcher_id: str = await get_authorized_launcher_id(request)
         if launcher_id:
             if too_soon('get_account_info/launcher_id', launcher_id, 1, 1):
-                return error_response(ResponseErrorCode.REQUEST_FAILED, f"Too many request.")
+                return web.Response(status=HTTPStatus.TOO_MANY_REQUESTS, text="Too many request.")
             account_info = await self.store.get_account_info_for_launcher_id(launcher_id)
             return obj_to_compressed_response(account_info)
         return web.Response(status=HTTPStatus.NO_CONTENT)
@@ -158,11 +160,14 @@ class ApiServer:
         if not launcher_id:
             return web.Response(status=HTTPStatus.UNAUTHORIZED)
         if too_soon('put_account_info/launcher_id', launcher_id, 1, 1):
-            return error_response(ResponseErrorCode.REQUEST_FAILED, f"Too many request.")
+            return web.Response(status=HTTPStatus.TOO_MANY_REQUESTS, text="Too many request.")
 
         data = await request.post()
         if data.get("setting"):
             new_settings = AccountSetting.from_json(data.get("setting"))
+            DiscordUsernameValidator.validate(new_settings.discord_username)
+            LauncherAliasValidator.validate(new_settings.launcher_alias)
+
             account_info = await self.store.get_account_info_for_launcher_id(launcher_id)
             new_settings.discord_verified = account_info.setting.discord_verified
             if (new_settings.discord_username != "" and
@@ -205,7 +210,8 @@ class ApiServer:
     async def update_harvester_setting(self, launcher_id: str, data: Dict) -> web.Response:
         """Updates a single harvester settings."""
         new_harvester = AccountInfo.Harvester.from_json(data.get("harvester"))
-        # TODO: Validate new_harvester.
+        HarvesterAliasValidator.validate(new_harvester.setting.name)
+        # TODO: Validate new_harvester.setting.hide ?
         harvesters = await self.store.get_account_harvesters(launcher_id)
 
         def update_successful():
@@ -234,7 +240,7 @@ class ApiServer:
         launcher_id: str = request.query["launcher_id"]
         launcher_id_bytes: bytes32 = hexstr_to_bytes(launcher_id)
         if too_soon('get_redirect_login/launcher_id', launcher_id, 1, 1):
-            return error_response(ResponseErrorCode.REQUEST_FAILED, f"Too many request.")
+            return web.Response(status=HTTPStatus.TOO_MANY_REQUESTS, text="Too many request.")
 
         if self.args.mode == "prod":
             authentication_token: uint64 = uint64(request.rel_url.query["authentication_token"])
@@ -246,18 +252,15 @@ class ApiServer:
 
             farmer_record: Dict = await self.store.get_farmer_login_record(launcher_id_bytes)
             if farmer_record is None:
-                return error_response(
-                    ResponseErrorCode.FARMER_NOT_KNOWN, f"Farmer with launcher_id {launcher_id_bytes.hex()} unknown."
-                )
+                return web.Response(status=HTTPStatus.BAD_REQUEST, text="Unknown farmer.")
 
             signature: G2Element = G2Element.from_bytes(hexstr_to_bytes(request.rel_url.query["signature"]))
             message: bytes32 = std_hash(
                 AuthenticationPayload("get_login", launcher_id_bytes, self.default_target_puzzle_hash, authentication_token)
             )
             if not AugSchemeMPL.verify(farmer_record.authentication_public_key, message, signature):
-                return error_response(
-                    ResponseErrorCode.REQUEST_FAILED,
-                    f"Failed to verify signature {signature} for launcher_id {launcher_id_bytes.hex()}.")
+                return web.Response(status=HTTPStatus.UNAUTHORIZED,
+                                    text=f"Failed to verify signature for {launcher_id_bytes.hex()}")
 
         await self.store.create_unregistered_account(launcher_id)
         expiration = datetime.now() + timedelta(minutes=30)
@@ -278,11 +281,11 @@ class ApiServer:
         password = data.get("password")
         remember_me = data.get('rememberMe')
 
-        if not username or not password:
-            return web.Response(status=HTTPStatus.BAD_REQUEST, text="username and password cannot be empty.")
+        UsernameValidator.validate(username)
+        PasswordValidator.validate(password)
 
-        if too_soon('post_login/username', username, 1, 1):
-            return error_response(ResponseErrorCode.REQUEST_FAILED, f"Too many request.")
+        if too_soon('post_login/username', username, 1, 3):
+            return web.Response(status=HTTPStatus.TOO_MANY_REQUESTS, text="Too many request.")
 
         account = await self.store.get_account_info_for_username(username)
         if not account:
@@ -321,15 +324,15 @@ class ApiServer:
         if not launcher_id:
             return web.Response(status=HTTPStatus.FORBIDDEN, text="You are not logged in.")
 
-        if too_soon('post_register/launcher_id', launcher_id, 1, 1):
-            return error_response(ResponseErrorCode.REQUEST_FAILED, f"Too many request.")
+        if too_soon('post_register/launcher_id', launcher_id, 1, 3):
+            return web.Response(status=HTTPStatus.TOO_MANY_REQUESTS, text="Too many request.")
 
         data = await request.post()
         username = data.get("username")
         password = data.get("password")
         confirm_password = data.get("confirmPassword")
-        if not username or not password or not confirm_password:
-            return web.Response(status=HTTPStatus.BAD_REQUEST)
+        UsernameValidator.validate(username)
+        PasswordValidator.validate(password)
         if password != confirm_password:
             return web.Response(status=HTTPStatus.BAD_REQUEST)
 
@@ -346,13 +349,14 @@ class ApiServer:
         if not launcher_id:
             return web.Response(status=HTTPStatus.UNAUTHORIZED)
 
-        if too_soon('post_reset_password/launcher_id', launcher_id, 1, 1):
-            return error_response(ResponseErrorCode.REQUEST_FAILED, f"Too many request.")
+        if too_soon('post_reset_password/launcher_id', launcher_id, 1, 3):
+            return web.Response(status=HTTPStatus.TOO_MANY_REQUESTS, text="Too many request.")
 
         data = await request.post()
         password = data.get("password")
         confirm_password = data.get("confirmPassword")
-        if not password or not confirm_password or password != confirm_password:
+        PasswordValidator.validate(password)
+        if password != confirm_password:
             return web.Response(status=HTTPStatus.BAD_REQUEST, text="Passwords do not match")
 
         await self.store.reset_account_password(launcher_id, password)
