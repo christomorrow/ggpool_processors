@@ -88,7 +88,7 @@ class ApiStore(PoolStore):
     async def get_account_info_for_launcher_id(self, launcher_id: str) -> AccountInfo:
         query_template = (
                 "SELECT launcher_id, username, settings, salt, password_hash, created_on, last_modified, "
-                "harvesters FROM accounts WHERE launcher_id=%s")
+                "harvesters, discord_verified FROM accounts WHERE launcher_id=%s")
         query_params = (launcher_id,)
         async with self.pool() as (connection, cursor):
             await cursor.execute(query_template, query_params)
@@ -104,6 +104,7 @@ class ApiStore(PoolStore):
             account.created_on = row[5]
             account.last_modified = row[6]
             account.harvesters = [AccountInfo.Harvester.from_dict(h) for h in  json.loads(row[7])]
+            account.discord_verified = bool(row[8])
             return account
 
     async def get_account_info_for_username(self, username: str) -> AccountInfo:
@@ -142,17 +143,23 @@ class ApiStore(PoolStore):
             await cursor.execute(query_template, query_params)
             await connection.commit()
 
-    async def put_account_settings(self, launcher_id: str, new_settings: AccountSetting):
-        query_template = "UPDATE accounts SET settings=%s WHERE launcher_id=%s"
-        query_params = (AccountSetting.to_json(new_settings), launcher_id)
+    async def put_account_settings(self, launcher_id: str, setting: AccountSetting=None, discord_verified=None):
+        query_values = []
+        if setting is not None:
+            query_values.append(("settings", setting.to_json()))
+        if discord_verified is not None:
+            query_values.append(("discord_verified", int(discord_verified)))
+
+        query_template = ("UPDATE accounts SET " + ", ".join(q[0] + "=%s" for q in query_values)
+                          + " WHERE launcher_id=%s")
+        query_params = [p[1] for p in query_values] + [launcher_id]
         async with self.pool() as (connection, cursor):
             await cursor.execute(query_template, query_params)
             await connection.commit()
 
     async def create_unregistered_account(self, launcher_id: str):
-        settings = AccountSetting()
         query_template = "INSERT IGNORE INTO accounts (launcher_id, settings) VALUES (%s, %s)"
-        query_params = (launcher_id, AccountSetting.to_json(settings))
+        query_params = (launcher_id, AccountSetting().to_json())
         async with self.pool() as (connection, cursor):
             await cursor.execute(query_template, query_params)
             await connection.commit()

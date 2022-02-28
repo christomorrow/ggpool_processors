@@ -60,6 +60,7 @@ async def create_table(loop, clear_table, db_name):
                 "harvesters JSON DEFAULT ('[]'),"
                 "salt VARCHAR(36),"
                 "password_hash VARCHAR(128),"
+                "discord_verified tinyint,"  # Boolean whether user has confirmed Discord username.
                 "created_on DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,"
                 "last_modified DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"
             )

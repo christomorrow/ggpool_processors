@@ -108,10 +108,10 @@ class DiscordDMConfirm(discord.Client):
         def check(m):
             return m.author.id == user_id and m.guild is None and m.content.lower() in ['yes', 'no']
         try:
-            response = await self.wait_for('message', timeout=30, check=check)
+            response = await self.wait_for('message', timeout=60, check=check)
         except asyncio.TimeoutError:
             response = None
-        self.user_confirmed = response and response.content == 'yes'
+        self.user_confirmed = response and response.content.lower() == 'yes'
         await self.close()
 
     async def send(self, user_name: str, message: str):

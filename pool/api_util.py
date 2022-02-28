@@ -16,6 +16,7 @@ from dataclasses_json import dataclass_json
 
 
 class InputValidator:
+    name = ''
 
     def __init__(self):
         self.value = None
@@ -30,30 +31,31 @@ class InputValidator:
         raise NotImplementedError("Must be implemented by child class.")
 
     def str_length(self, min: int, max: int):
-        assert len(self.value) >= min, f"Must be longer than {min}"
-        assert len(self.value) <= max, f"Must be shorter than {max}"
+        assert len(self.value) >= min, f"{self.name} must be longer than {min} characters"
+        assert len(self.value) <= max, f"{self.name} must be shorter than {max} characters"
 
     def str_not_empty(self):
-        assert self.value is not None, "Must not be empty."
+        assert self.value is not None, "{self.name} must not be empty."
         if type(self.value) == "str":
-            assert len(self.value) > 0, "Must not be empty."
+            assert len(self.value) > 0, "{self.name} must not be empty."
 
     def num_in_range(self, min: int, max: int):
-        assert self.value >= min, f"Must be greater than {min}."
-        assert self.value <= max, f"Must be less than {max}."
+        assert self.value >= min, f"{self.name} must be greater than {min}"
+        assert self.value <= max, f"{self.name} must be less than {max}"
 
     def char_blacklist(self, chars: List):
         for c in chars:
-            assert c not in self.value, f"{c} is not allowed."
+            assert c not in self.value, f"{c} is not allowed in {self.name}"
 
     def alphanumeric_underscore(self):
-        assert re.search(r"^[A-Za-z0-9_]+$", self.value), "Only alphanumeric and underscore are allowed."
+        assert re.search(r"^[A-Za-z0-9_]+$", self.value), f"Only alphanumeric and underscore are allowed in {self.name}"
 
-    def only_ascii(s):
-        return all(ord(c) < 128 for c in self.value)
+    def only_ascii(self):
+        return all(ord(c) < 128 for c in self.value), f"Invalid characters in {self.name}."
 
 
 class UsernameValidator(InputValidator):
+    name = "Username"
     def _validate(self):
         self.str_not_empty()
         self.str_length(8, 64)
@@ -61,12 +63,14 @@ class UsernameValidator(InputValidator):
 
 
 class PasswordValidator(InputValidator):
+    name = "Password"
     def _validate(self):
         self.str_not_empty()
         self.str_length(8, 256)
 
 
 class HarvesterAliasValidator(InputValidator):
+    name = "Harvester alias"
     def _validate(self):
         if not self.value:
             return
@@ -75,15 +79,17 @@ class HarvesterAliasValidator(InputValidator):
 
 
 class LauncherAliasValidator(InputValidator):
+    name = "Launcher alias"
     def _validate(self):
         if not self.value:
             return
         self.str_length(1, 32)
         # More relax with launcher alias so people can express themselves.
-        assert self.only_ascii(), "Invalid characters."
+        self.only_ascii()
 
 
 class DiscordUsernameValidator(InputValidator):
+    name = "Discord username"
     def _validate(self):
         # Empty value meaning user wants to unlink from discord name.
         if not self.value:

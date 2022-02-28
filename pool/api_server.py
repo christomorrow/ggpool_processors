@@ -59,7 +59,6 @@ class ApiServer:
         self.host = self.config["api_server"]["server_host"]
         self.port = int(self.config["api_server"]["server_port"])
         self.args, _ = parser.parse_known_args()
-        self.dm_limiter = set()
 
     async def start(self):
         db_name = "chia" if self.args.mode == "prod" else "chia_staging"
@@ -163,55 +162,62 @@ class ApiServer:
             return web.Response(status=HTTPStatus.TOO_MANY_REQUESTS, text="Too many request.")
 
         data = await request.post()
-        if data.get("setting"):
-            new_settings = AccountSetting.from_json(data.get("setting"))
-            DiscordUsernameValidator.validate(new_settings.discord_username)
-            LauncherAliasValidator.validate(new_settings.launcher_alias)
-
-            account_info = await self.store.get_account_info_for_launcher_id(launcher_id)
-            new_settings.discord_verified = account_info.setting.discord_verified
-            if (new_settings.discord_username != "" and
-                new_settings.discord_username != account_info.setting.discord_username):
-                new_settings.discord_verified = False
-            if not account_info.setting.discord_verified:
-                new_settings.discord_verified = False
-            await self.store.put_account_settings(launcher_id, new_settings)
-
         if data.get("harvester"):
             return await self.update_harvester_setting(launcher_id, data)
 
-        async def verify_discord_username(launcher_id: str, settings: AccountSetting):
-            if launcher_id in self.dm_limiter:
-                return
-            self.dm_limiter.add(launcher_id)
+        if data.get("setting"):
+            return await self.update_account_setting(launcher_id, data)
 
-            try:
-                dm_confirm = discord_bot.DiscordDMConfirm(self.config)
-                confirm_msg = "Please type YES to confirm your Discord username for notifications."
-                user_confirmed = await dm_confirm.send(settings.discord_username, confirm_msg)
-                if user_confirmed:
-                    settings.discord_verified = True
-                    await self.store.put_account_settings(launcher_id, settings)
-                    dm = discord_bot.DiscordDM(self.config)
-                    success_msg = "Your Discord username has been verified."
-                    await dm.send(settings.discord_username, success_msg)
-            except Exception as e:
-                logging.exception(e)
-            finally:
-                try:
-                    self.dm_limiter.remove(launcher_id)
-                except KeyError:
-                    pass
+    async def update_account_setting(self, launcher_id: str, data: Dict) -> web.Response:
+        new_settings = AccountSetting.from_json(data.get("setting"))
+        DiscordUsernameValidator.validate(new_settings.discord_username)
+        LauncherAliasValidator.validate(new_settings.launcher_alias)
 
-        if new_settings.discord_username and not new_settings.discord_verified:
-            asyncio.create_task(verify_discord_username(launcher_id, new_settings))
+        account_info = await self.store.get_account_info_for_launcher_id(launcher_id)
+        account_info.setting.launcher_alias = new_settings.launcher_alias
+
+        # TODO: Implement Discord spam blocking by storing a block list per user.
+
+        if new_settings.discord_username != account_info.setting.discord_username:
+            # Limit the frequency changing discord username to prevent spam.
+            if new_settings.discord_username:
+                if too_soon("update_account_discord_username/launcher_id", launcher_id, 1, 60 * 60):
+                    # We do want to save any settings that has been changed.
+                    await self.store.put_account_settings(launcher_id, account_info.setting)
+                    return web.Response(
+                        status=HTTPStatus.TOO_MANY_REQUESTS,
+                        text="Too frequent Discord username change request. You must wait 1 hour.")
+
+            # Save discord name and then send out confirmation.
+            account_info.setting.discord_username = new_settings.discord_username
+
+            if new_settings.discord_username:
+                asyncio.create_task(self.verify_discord_username(launcher_id, new_settings.discord_username))
+
+            await self.store.put_account_settings(launcher_id, account_info.setting, discord_verified=False)
+            return web.Response()
+
+        # Save any changes to settings.
+        await self.store.put_account_settings(launcher_id, account_info.setting)
         return web.Response()
+
+    async def verify_discord_username(self, launcher_id: str, discord_username: str):
+        try:
+            dm_confirm = discord_bot.DiscordDMConfirm(self.config)
+            confirm_msg = (f"A request from launcher ID {launcher_id} has been made to link with your "
+                           "Discord user name. Please type YES to confirm, otherwise NO.")
+            if await dm_confirm.send(discord_username, confirm_msg):
+                await self.store.put_account_settings(launcher_id, discord_verified=True)
+                dm = discord_bot.DiscordDM(self.config)
+                await dm.send(discord_username, "Your Discord user name has been verified.")
+        except Exception as e:
+            logging.error(e)
 
     async def update_harvester_setting(self, launcher_id: str, data: Dict) -> web.Response:
         """Updates a single harvester settings."""
         new_harvester = AccountInfo.Harvester.from_json(data.get("harvester"))
         HarvesterAliasValidator.validate(new_harvester.setting.name)
-        # TODO: Validate new_harvester.setting.hide ?
+        # TODO: Validate boolean value new_harvester.setting.hide ?
         harvesters = await self.store.get_account_harvesters(launcher_id)
 
         def update_successful():
