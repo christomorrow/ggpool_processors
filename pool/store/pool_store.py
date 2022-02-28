@@ -28,7 +28,7 @@ from ..record import (
     FarmerRecord, PendingPartialRecord, CollectedCoinRecord,
     FarmerXchRecord, TestResultRecord, StatResultRecord, VmConfig, PendingPayoutRecord)
 from ..util import maybe_to_number, datetime_format_iso, datetime_utcnow_iso, datetime_format
-from ..api_protocol import FarmerInfo, PoolInfo, AccountInfo
+from ..api_protocol import FarmerInfo, PoolInfo, AccountInfo, AccountSetting
 from .promotion_record import Promotion
 from . import promotion_record
 from .. import api_protocol
