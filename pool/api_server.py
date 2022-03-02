@@ -175,6 +175,7 @@ class ApiServer:
 
         account_info = await self.store.get_account_info_for_launcher_id(launcher_id)
         account_info.setting.launcher_alias = new_settings.launcher_alias
+        account_info.setting.enable_notify = new_settings.enable_notify
 
         # TODO: Implement Discord spam blocking by storing a block list per user.
 
@@ -209,7 +210,7 @@ class ApiServer:
             if await dm_confirm.send(discord_username, confirm_msg):
                 await self.store.put_account_settings(launcher_id, discord_verified=True)
                 dm = discord_bot.DiscordDM(self.config)
-                await dm.send(discord_username, "Your Discord user name has been verified.")
+                await dm.send([(discord_username, "Your Discord user name has been verified.")])
         except Exception as e:
             logging.error(e)
 

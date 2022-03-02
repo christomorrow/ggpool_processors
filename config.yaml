@@ -17,7 +17,7 @@ server:
 database_host: ls-9917555891422065fda9426fe23e5bd82f94b497.ce5uedqhqlam.us-west-2.rds.amazonaws.com
 
 # Prod uses Lightsail load balancer which covers SSL Certs.
-# Testnet will use local installed certs (server_use_ssl: true).
+# Staging machine on testnet should enable this to use local installed certs.
 server_use_ssl: false
 
 # Only use for chia-blockchain logging.
