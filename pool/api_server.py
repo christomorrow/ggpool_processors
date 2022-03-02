@@ -170,6 +170,7 @@ class ApiServer:
 
     async def update_account_setting(self, launcher_id: str, data: Dict) -> web.Response:
         new_settings = AccountSetting.from_json(data.get("setting"))
+        new_settings.launcher_alias = new_settings.launcher_alias.strip()
         DiscordUsernameValidator.validate(new_settings.discord_username)
         LauncherAliasValidator.validate(new_settings.launcher_alias)
 
@@ -179,6 +180,7 @@ class ApiServer:
             if new_settings.launcher_alias in all_launcher_aliases:
                 return web.Response(status=HTTPStatus.BAD_REQUEST, text="Launcher alias already exists.")
             account_info.setting.launcher_alias = new_settings.launcher_alias
+
         account_info.setting.enable_notify = new_settings.enable_notify
 
         # TODO: Implement Discord spam blocking by storing a block list per user.
@@ -221,28 +223,36 @@ class ApiServer:
     async def update_harvester_setting(self, launcher_id: str, data: Dict) -> web.Response:
         """Updates a single harvester settings."""
         new_harvester = AccountInfo.Harvester.from_json(data.get("harvester"))
+        new_harvester.setting.name = new_harvester.setting.name.strip()
         HarvesterAliasValidator.validate(new_harvester.setting.name)
         # TODO: Validate boolean value new_harvester.setting.hide ?
+
         harvesters = await self.store.get_account_harvesters(launcher_id)
 
-        def update_successful():
-            found_harvesters = [h for h in harvesters if h.id == new_harvester.id]
-            if found_harvesters:
-                found_harvesters[0].setting = new_harvester.setting
-            else:
-                # TODO: Recreate AccountInfo.Harvester from new_harvester if needed.
-                harvesters.append(new_harvester)
-            # We won't bother checking if farmer's harvester exists.  We'll save validated harvester
-            # settings coming from the user but add a hard check here for absurd values.
-            if len(harvesters) > 100:
-                logging.error(
-                    "Found farmer %s with more than 100 harvesters.  Not updating. Please review.",
-                    launcher_id)
-                return False
-            return True
+        if new_harvester.setting.name:
+            new_name = new_harvester.setting.name
+            if any(h.setting.name == new_name and h.id != new_harvester.id for h in harvesters):
+                return web.Response(status=HTTPStatus.BAD_REQUEST, text="Harvester name already exists.")
 
-        if update_successful():
-            await self.store.put_account_harvesters(launcher_id, harvesters)
+        found_harvesters = [h for h in harvesters if h.id == new_harvester.id]
+        if found_harvesters:
+            harvester = found_harvesters[0]
+            if new_harvester.setting.name != harvester.setting.name:
+                if any(h.setting.name == new_harvester.setting.name for h in harvesters):
+                    return web.Response(status=HTTPStatus.BAD_REQUEST, text="Harvester name already exists.")
+            harvester.setting = new_harvester.setting
+        else:
+            # TODO: Recreate AccountInfo.Harvester from new_harvester if needed.
+            harvesters.append(new_harvester)
+        # We won't bother checking if farmer's harvester exists.  We'll save validated harvester
+        # settings coming from the user but add a hard check here for absurd values.
+        if len(harvesters) > 100:
+            logging.error(
+                "Found farmer %s with more than 100 harvesters.  Not updating. Please review.",
+                launcher_id)
+            return web.Response(status=HTTPStatus.BAD_REQUEST, text="Failed to update harvester settings.")
+
+        await self.store.put_account_harvesters(launcher_id, harvesters)
         return web.Response()
 
     @Limit(max_calls=100)
