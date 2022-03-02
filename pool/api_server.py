@@ -174,7 +174,11 @@ class ApiServer:
         LauncherAliasValidator.validate(new_settings.launcher_alias)
 
         account_info = await self.store.get_account_info_for_launcher_id(launcher_id)
-        account_info.setting.launcher_alias = new_settings.launcher_alias
+        if account_info.setting.launcher_alias != new_settings.launcher_alias:
+            all_launcher_aliases = await self.store.get_all_launcher_aliases()
+            if new_settings.launcher_alias in all_launcher_aliases:
+                return web.Response(status=HTTPStatus.BAD_REQUEST, text="Launcher alias already exists.")
+            account_info.setting.launcher_alias = new_settings.launcher_alias
         account_info.setting.enable_notify = new_settings.enable_notify
 
         # TODO: Implement Discord spam blocking by storing a block list per user.

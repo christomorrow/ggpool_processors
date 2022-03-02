@@ -1,4 +1,4 @@
-from typing import Optional, Any, List
+from typing import Optional, Any, List, Set
 import aiomysql
 from hashlib import sha512
 from http import HTTPStatus
@@ -193,3 +193,9 @@ class ApiStore(PoolStore):
         async with self.pool() as (connection, cursor):
             await cursor.execute(query_template, query_params)
             await connection.commit()
+
+    async def get_all_launcher_aliases(self) -> Set[str]:
+        async with self.pool() as (connection, cursor):
+            await cursor.execute("SELECT settings->>'$.launcher_alias' FROM accounts")
+            rows = await cursor.fetchall()
+            return set(r[0] for r in rows)

@@ -53,6 +53,9 @@ class InputValidator:
     def only_ascii(self):
         return all(ord(c) < 128 for c in self.value), f"Invalid characters in {self.name}."
 
+    def no_whitespace_chars(self):
+        assert not self.value.isspace() and self.value.isprintable(), f"Invalid characters in {self.name}."
+
 
 class UsernameValidator(InputValidator):
     name = "Username"
@@ -75,7 +78,7 @@ class HarvesterAliasValidator(InputValidator):
         if not self.value:
             return
         self.str_length(1, 32)
-        self.alphanumeric_underscore()
+        self.no_whitespace_chars()
 
 
 class LauncherAliasValidator(InputValidator):
@@ -83,9 +86,10 @@ class LauncherAliasValidator(InputValidator):
     def _validate(self):
         if not self.value:
             return
-        self.str_length(1, 32)
+        self.str_length(1, 64)
+        self.no_whitespace_chars()
         # More relax with launcher alias so people can express themselves.
-        self.only_ascii()
+        #self.only_ascii()
 
 
 class DiscordUsernameValidator(InputValidator):
