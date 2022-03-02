@@ -25,6 +25,7 @@ import json
 import os
 import argparse
 import yaml
+from typing import Dict
 from aiohttp import ClientSession, ClientResponseError
 
 from pool.util import read_json_file

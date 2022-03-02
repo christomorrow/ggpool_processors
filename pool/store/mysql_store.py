@@ -20,6 +20,7 @@ ENCRYPTED_KEY = (b"gAAAAABhfPOa1NieJip1etkBQ2OhP1tTTosfMeGEUldayW3BkTSJSM37ZB4kR
                  b"THp9AnHuNvMOKzanh3VlDxaNWwK_T-2RV5ybIXnsyhZlWCeDrrE6DS8hbZVhCmzwuI")
 KEY_FILEPATH = os.path.expanduser("~/.ssh/db_key")
 OPTIMAL_UPDATE_SIZE = 500  # Optimal number of queries per connection 4GB ram.
+MULTI_QUERY_MIN_CONNECTION = 4
 
 
 class MysqlStore:
@@ -30,7 +31,7 @@ class MysqlStore:
         self.hostname = socket.gethostname()
         self.lock = asyncio.Lock()
 
-    async def connect(self, host, loop=None, db_name: str=None, enable_ssl=True, min_connection=3):
+    async def connect(self, host, loop=None, db_name: str=None, enable_ssl=False, min_connection=3):
         async with self.lock:
             if self.db_pool:
                 return
@@ -66,7 +67,7 @@ class MysqlStore:
         if num_row <= OPTIMAL_UPDATE_SIZE:
             await self.execute_query(query, rows)
         else:
-            num_connection = MIN_CONNECTION - 1
+            num_connection = MULTI_QUERY_MIN_CONNECTION - 1
             num_bucket = min(num_row // OPTIMAL_UPDATE_SIZE, num_connection)
             chunks = [rows[i::num_bucket] for i in range(num_bucket)]  # Divide rows evenly into buckets.
             tasks = [asyncio.create_task(self.execute_query(query, chunk)) for chunk in chunks]

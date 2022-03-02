@@ -32,7 +32,7 @@ class MysqlStoreStressTest(IsolatedAsyncioTestCase):
 
     async def setUpAsync(self):
         start_time = time.time()
-        self.store = PoolStore()
+        self.store = MysqlStore()
         await self.store.connect(self.loop, "chia_staging")
 
     async def _empty_testdata(self, table):

@@ -3,7 +3,7 @@ import pprint
 import os
 from typing import NamedTuple, TypedDict, Dict, List
 import json
-from pool.tools import loki_logger
+from pool.tools import loki_logger, fetch_coin_price
 from unittest import IsolatedAsyncioTestCase
 
 

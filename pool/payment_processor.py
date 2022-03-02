@@ -217,7 +217,7 @@ class PaymentProcessor(pool.Pool):
                     try:
                         transaction = await wallet_rpc.get_transaction(transaction.name)
                     except Exception as e:
-                        logging.debug("fail_get_transaction_attemp: %s", get_transaction_attemp)
+                        logging.debug("fail_get_transaction_attemp: %s", fail_get_transaction_attemp)
                         logging.warning(e)
                         fail_get_transaction_attemp += 1
                         if fail_get_transaction_attemp > 3:

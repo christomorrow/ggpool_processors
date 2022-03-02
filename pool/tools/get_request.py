@@ -1,3 +1,4 @@
+import logging
 
 from requests.exceptions import ConnectionError
 from aiohttp import ClientSession

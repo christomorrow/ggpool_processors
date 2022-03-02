@@ -603,25 +603,6 @@ class PoolService(pool.Pool):
         self.weekly_pot = weekly_pot
 
 
-def calculate_starting_period_unused():
-    # From end partial, slide left until a wide gap of 1 hour, take this partial
-    # as the starting date for |time_period_secs| in calculating farmer netspace.
-
-    start_period_date = partials[-1].date
-    min_large_gap_seconds = 60 * 60
-    min_window_seconds = 3 * 60 * 60
-    min_small_gap_seconds = 10 * 60
-    gap_count = 0
-    for partial in reversed(partials):
-        diff_sec = difference_secs(partial.date, start_period_date)
-        if diff_sec > min_small_gap_seconds:
-            gap_count += 1
-        if (diff_sec > min_large_gap_seconds and
-            difference_secs(start_period_date, now_iso) > min_window_seconds):
-            break
-        start_period_date = partial.date
-
-
 def get_harvester(farmer, harvester_id):
     for harvester in farmer.harvesters:
         if harvester.harvester_id == harvester_id:

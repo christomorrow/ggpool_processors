@@ -18,7 +18,7 @@ class MysqlStoreStressTest(IsolatedAsyncioTestCase):
 
     async def setUpAsync(self):
         start_time = time.time()
-        self.store = MysqlStore(E)
+        self.store = MysqlStore()
         await self.store.connect(db_name="chia_staging")
         print ("setUpAsync time:", time.time() - start_time)
 

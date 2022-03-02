@@ -14,7 +14,7 @@ import os
 import argparse
 import yaml
 from aiohttp import ClientSession, ClientResponseError
-from typing import List
+from typing import List, Dict
 
 from pool.util import read_json_file
 from pool.store.pool_store import PoolStore
