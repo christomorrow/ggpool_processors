@@ -106,6 +106,7 @@ class PoolService(pool.Pool):
                 await self.node.wait_for_sync(self.exit_event)
                 self.global_netspace_byte = await self.node.get_netspace()
                 pool_data = await self.store.get_pool_info_data()
+                account_settings = await self.store.get_all_account_settings()
 
                 # Infrequent tasks.
                 if update_pool_summary_watch.expired():
@@ -113,7 +114,7 @@ class PoolService(pool.Pool):
                     pool_data.update(pool_summary)
                     await self.compute_global_info(pool_data)
 
-                await self.compute_pool_info(pool_data)
+                await self.compute_pool_info(pool_data, account_settings)
                 await self.store.save_pool_info_data(pool_data)
 
                 if update_public_info_watch.expired():
@@ -277,7 +278,7 @@ class PoolService(pool.Pool):
         if self.weekly_pot:
             global_info.weekly_pot = self.weekly_pot
 
-    async def compute_pool_info(self, pool_data):
+    async def compute_pool_info(self, pool_data, account_settings):
         pool_info = pool_data.get("PoolInfo")
         pool_info.pool_point = pool_data.get("pool_point")
 
@@ -285,7 +286,7 @@ class PoolService(pool.Pool):
         pool_info.farmer_online = pool_data.get("farmer_online")
 
         # We always get the latest data here for freqent fresh farmed block data.
-        pool_info.farmed_blocks = await self.store.get_recent_farmed_blocks()
+        pool_info.farmed_blocks = await self.store.get_recent_farmed_blocks(account_settings)
 
         # Create list of last 30 days total number of blocks found per day.
         total_blocks_map = {}
@@ -349,7 +350,8 @@ class PoolService(pool.Pool):
             if farmer.points > 0:
                 leaderboard.leaders.append(
                     Leaderboard.Leader(
-                        farmer.alias if farmer.alias else farmer.launcher_id,
+                        farmer.launcher_id,
+                        farmer.alias,
                         farmer.plot_size,
                         farmer.points,
                         farmer.date

@@ -773,7 +773,7 @@ class PoolStore(MysqlStore):
                 "SELECT (SELECT COUNT(*) FROM farmers WHERE is_pool_member=1 AND points > 0) AS farmer_online")
             return await cursor.fetchone()
 
-    async def get_recent_farmed_blocks(self):
+    async def get_recent_farmed_blocks(self, account_settings: Dict[str, AccountSetting]):
         """Fetches recent win blocks.
 
         Used in front web-page to show recent win blocks.
@@ -786,10 +786,13 @@ class PoolStore(MysqlStore):
             farmed_blocks = []
             for row in rows:
                 if row[3] == 1:
+                    setting = account_settings.get(row[2])
+                    alias = setting.launcher_alias if setting else ""
                     block = PoolInfo.FarmedBlock(
                         block=row[0],
                         coin_hash=row[1],
                         farmer_id=row[2],
+                        alias=alias,
                         date=datetime_format_iso(row[4])
                     )
                 else:
@@ -886,7 +889,6 @@ class PoolStore(MysqlStore):
             return batch_id
 
     async def get_all_account_infos(self) -> Dict[str, AccountInfo]:
-        """Get only account settings."""
         async with self.pool() as (connection, cursor):
             await cursor.execute("SELECT launcher_id, settings, harvesters, notified_states, "
                                  "discord_verified FROM accounts")
@@ -901,6 +903,16 @@ class PoolStore(MysqlStore):
                 account.discord_verified = bool(row[4])
                 account_infos[row[0]] = account
             return account_infos
+
+    async def get_all_account_settings(self) -> Dict[str, AccountSetting]:
+        """Get only account settings."""
+        async with self.pool() as (connection, cursor):
+            await cursor.execute("SELECT launcher_id, settings FROM accounts")
+            rows = await cursor.fetchall()
+            account_settings = {}
+            for row in rows:
+                account_settings[row[0]] = AccountSetting.from_json(row[1])
+            return account_settings
 
     async def save_account_notified_state(self, accounts: List[AccountInfo]):
         data = [(json.dumps(AccountInfo.NotifiedState.schema().dump(a.notified_states, many=True)), a.launcher_id) for a in accounts]

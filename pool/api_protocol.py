@@ -94,7 +94,8 @@ class PoolInfo:
         """Used for list of recently farmed block."""
         block: int = "" # Block number.
         coin_hash: str = ""  # Coin hash ID.
-        farmer_id: str = ""  # Or farmer launcher_id that found the block.
+        farmer_id: str = ""  # Farmer launcher_id that found the block.
+        alias: str = ""  # Farmer alias.
         luck: str = ""  # How lucky is this farmer (very unlucky, unlucky, average, lucky, very lucky)
         date: str = ""  # Datetime when block was found.
         amount: float = 1.75  # Always 1.75 XCH
@@ -116,6 +117,7 @@ class Leaderboard:
     class Leader:
         """Used for leaderboard ranked in descending order."""
         launcher_id: str = ""  # Farmer or launcher_id.
+        alias: str = ""
         size: float = 0 # Currently owned space (Pib/Tib)
         points: int = 0  # Farmer's points
         joined: str = ""  # Datetime when user joined.
