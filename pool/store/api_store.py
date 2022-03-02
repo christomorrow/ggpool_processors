@@ -103,7 +103,7 @@ class ApiStore(PoolStore):
             account.password_hash = row[4]
             account.created_on = row[5]
             account.last_modified = row[6]
-            account.harvesters = [AccountInfo.Harvester.from_dict(h) for h in  json.loads(row[7])]
+            account.harvesters = AccountInfo.Harvester.schema().load(json.loads(row[7]), many=True)
             account.discord_verified = bool(row[8])
             return account
 
@@ -134,11 +134,11 @@ class ApiStore(PoolStore):
             row = await cursor.fetchone()
             if not row:
                 return None
-            return [AccountInfo.Harvester.from_dict(h) for h in  json.loads(row[0])]
+            return AccountInfo.Harvester.schema().load(json.loads(row[0]), many=True)
 
     async def put_account_harvesters(self, launcher_id: str, harvesters: List[AccountInfo.Harvester]):
         query_template = "UPDATE accounts SET harvesters=%s WHERE launcher_id=%s"
-        query_params = (json.dumps([h.to_dict() for h in harvesters]), launcher_id)
+        query_params = (json.dumps(AccountInfo.Harvester.schema().dump(harvesters, many=True)), launcher_id)
         async with self.pool() as (connection, cursor):
             await cursor.execute(query_template, query_params)
             await connection.commit()

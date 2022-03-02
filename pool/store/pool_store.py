@@ -888,13 +888,21 @@ class PoolStore(MysqlStore):
     async def get_all_account_infos(self) -> Dict[str, AccountInfo]:
         """Get only account settings."""
         async with self.pool() as (connection, cursor):
-            await cursor.execute("SELECT launcher_id, settings, harvesters FROM accounts")
+            await cursor.execute("SELECT launcher_id, settings, harvesters, notified_states, "
+                                 "discord_verified FROM accounts")
             rows = await cursor.fetchall()
             account_infos = {}
             for row in rows:
                 account = AccountInfo()
                 account.launcher_id = row[0]
                 account.setting = AccountSetting.from_json(row[1])
-                account.harvesters = [AccountInfo.Harvester.from_dict(h) for h in  json.loads(row[2])]
+                account.harvesters = AccountInfo.Harvester.schema().load(json.loads(row[2]), many=True)
+                account.notified_states = AccountInfo.NotifiedState.schema().load(json.loads(row[3]), many=True)
+                account.discord_verified = bool(row[4])
                 account_infos[row[0]] = account
             return account_infos
+
+    async def save_account_notified_state(self, accounts: List[AccountInfo]):
+        data = [(json.dumps(AccountInfo.NotifiedState.schema().dump(a.notified_states, many=True)), a.launcher_id) for a in accounts]
+        await self.execute_multi(
+            "UPDATE accounts SET notified_states=%s WHERE launcher_id=%s", data)

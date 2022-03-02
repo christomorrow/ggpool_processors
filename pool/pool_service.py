@@ -1,9 +1,10 @@
-"""Private pool REST service
+"""Run non-payment pool tasks.
 
 This class:
   1. Provides tools for our services to pull information, e.g. admin dashboard.
   2. Manage backup node/wallet database.
   3. Clear old records from database.
+  4. Generate farmer and pool statistics
 """
 
 import asyncio
@@ -12,7 +13,7 @@ import os
 import ssl
 import time
 import traceback
-from typing import Dict, Callable, Optional, List, Tuple
+from typing import Dict, Callable, Optional, List, Tuple, Set
 import yaml
 from datetime import datetime, timedelta
 import statistics
@@ -36,8 +37,8 @@ from .wallet import Wallet
 from .util import ExitWatcher, datetime_utcnow, datetime_utcnow_iso, StopWatch, datetime_format_iso
 from .live_test_case import LiveTest, LiveStat, Level
 from . import pool
-from .tools import fetch_coin_price
-from .api_protocol import Leaderboard, FarmerInfo, PoolInfo, GlobalInfo, PublicInfo
+from .tools import fetch_coin_price, discord_bot
+from .api_protocol import Leaderboard, FarmerInfo, PoolInfo, GlobalInfo, PublicInfo, AccountInfo
 from .store import promotion_record
 from .store.pool_data_record import StatisticTimestamps
 
@@ -131,6 +132,8 @@ class PoolService(pool.Pool):
         update_farmer_discount_watch = StopWatch(mins=30, first_run=self.first_run)
         update_harvester_data_watch = StopWatch(mins=5, first_run=self.first_run)
         integrity_check_watch = StopWatch(mins=10, first_run=self.first_run)
+        send_discord_notification_watch = StopWatch(mins=5, first_run=self.first_run)
+
         harvester_data = {}
         farmers = []
         while not await exit_watcher.is_set():
@@ -175,6 +178,9 @@ class PoolService(pool.Pool):
                 # Save where we left off.
                 await self.store.update_pool_data("StatisticTimestamps", timestamps)
 
+                if send_discord_notification_watch.expired():
+                    await self.create_discord_notification(farmers, account_infos)
+
             except Exception as e:
                 error_msg = self.print_loop_error(e)
                 await self.test.failed(error_msg)
@@ -182,6 +188,57 @@ class PoolService(pool.Pool):
         logging.info("Checking farmer statistics integrity...")
         await self.store.check_farmer_statistics_integrity(farmers)
 
+    async def create_discord_notification(self, farmers: List[FarmerInfo], account_infos: Dict[str, AccountInfo]):
+        # Send notification once per day per harvester.
+        # Store state of last known online, and only trigger notification if harvester is recently offline.
+        notification_to_send: List[AccountInfo, str] = []
+        notified_state_to_save = {}
+        for farmer in farmers:
+            account = account_infos.get(farmer.launcher_id)
+            if (not account or not account.discord_verified or not account.setting.discord_username
+                or not account.setting.enable_notify):
+                continue
+
+            for harvester in farmer.harvesters:
+                if harvester.plot_size < 10:  # We don't send notification for less than 10TiB.
+                    continue
+
+                notified_state = account.get_notified_state(harvester.harvester_id)
+                if harvester.health.online:
+                    if notified_state and not notified_state.online:
+                        notified_state.online = True
+                        notified_state_to_save[account.launcher_id] = account
+                else:
+                    if notified_state:
+                        if not within_24_hour(notified_state.date) and notified_state.online:
+                            notified_state.date = datetime_utcnow_iso()
+                            notified_state.online = False
+                            notification_to_send.append((account, harvester))
+                            notified_state_to_save[account.launcher_id] = account
+                    else:
+                        account.notified_states.append(AccountInfo.NotifiedState(
+                            harvester.harvester_id, datetime_utcnow_iso(), False))
+                        notification_to_send.append((account, harvester))
+                        notified_state_to_save[account.launcher_id] = account
+
+        logging.info("Number of discord notification to send: %s", len(notification_to_send))
+
+        if notified_state_to_save:
+            await self.store.save_account_notified_state(notified_state_to_save.values())
+
+        if notification_to_send:
+            asyncio.create_task(self.send_discord_notification(notification_to_send))
+
+    async def send_discord_notification(self, notifications: List[Tuple[AccountInfo, FarmerInfo.Harvester]]):
+        dm_messages = []
+        for account, harvester in notifications:
+            harvester_id_short = harvester.harvester_id[0:8]
+            harvester_alias = harvester.alias if harvester.alias else harvester_id_short
+            harvester_link = f"https://www.ggpool.org/farmer/{account.launcher_id}?harvester={harvester_id_short}"
+            message = "Your harvester (%s) has gone offline: %s" % (harvester_alias, harvester_link)
+            dm_messages.append((account.setting.discord_username, message))
+        discord_dm = discord_bot.DiscordDM(self.pool_config)
+        await discord_dm.send(dm_messages)
 
     async def compute_pool_netspace(self, farmers: List[FarmerInfo], farmer_row_dict: Dict):
         region_labels = {
@@ -205,7 +262,7 @@ class PoolService(pool.Pool):
         global_info = pool_data.get("GlobalInfo")
         price_data = await fetch_coin_price.get()
         if price_data:
-            xch_price = "%.2f" % float(price_data["XCH"]["quote"]["USD"]["price"])
+            xch_price = "%.1f" % float(price_data["XCH"]["quote"]["USD"]["price"])
             last_updated = datetime_utcnow_iso()
 
             coin_price = GlobalInfo.CoinPrice(last_updated, xch_price)
@@ -215,7 +272,7 @@ class PoolService(pool.Pool):
                 global_info.coin_prices[-1] = coin_price
             global_info.coin_prices = global_info.coin_prices[-30:]
 
-            global_info.btc_price = "%.2f" % float(price_data["BTC"]["quote"]["USD"]["price"])
+            global_info.btc_price = "%.1f" % float(price_data["BTC"]["quote"]["USD"]["price"])
         global_info.global_netspace = format_bytes(self.global_netspace_byte)
         if self.weekly_pot:
             global_info.weekly_pot = self.weekly_pot
@@ -425,7 +482,29 @@ class PoolService(pool.Pool):
         self.compute_harvester_health(farmer)
 
     def compute_harvester_health(self, farmer):
-        pass
+        # The expected minimum gap between partial submission. Each gap is 10 minutes.
+        # These numbers are based on looking at everyone's farm averages.
+        plot_size_to_min_gaps = {
+            5: 16,
+            10: 8,
+            20: 4,
+            30: 3,
+            100: 2,
+        }
+        additional_wait_minute = 5  # Additional minutes after gap trigger to signal harvester offline.
+        plot_size_steps = sorted(plot_size_to_min_gaps.keys())
+        for harvester in farmer.harvesters:
+            if harvester.plot_size < 5:
+                # We don't look at harvester with less than 5TiB. Consumer should check size as well.
+                continue
+            size_step = [s for s in plot_size_steps if s >= harvester.plot_size][-1]
+            min_gap = plot_size_to_min_gaps[size_step]
+
+            # Debugging for time since last partial.
+            #difference = datetime_utcnow() - dateutil_parser.parse(harvester.last_seen)
+            #print("HARVESTER LAST MINUTE:", difference.total_seconds() / 60)
+
+            harvester.health.online = within_minute(harvester.last_seen, min_gap * 10 + additional_wait_minute)
 
     def compute_farmer_discounts(self, farmers: List[FarmerInfo], farmer_discounts: Dict,
                                  promotion: promotion_record.FeeDiscount):

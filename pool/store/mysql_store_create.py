@@ -61,6 +61,7 @@ async def create_table(loop, clear_table, db_name):
                 "salt VARCHAR(36),"
                 "password_hash VARCHAR(128),"
                 "discord_verified tinyint,"  # Boolean whether user has confirmed Discord username.
+                "notified_states JSON DEFAULT ('[]'),"
                 "created_on DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,"
                 "last_modified DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"
             )

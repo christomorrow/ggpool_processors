@@ -149,17 +149,32 @@ class AccountInfo(AccountInfoPrivate):
     @dataclass
     class Harvester(BaseData):
         @dataclass
-        class HarvesterSetting:
+        class HarvesterSetting(BaseData):
             name: str = ""
             hide: bool = False
         id: str = ""
         setting: HarvesterSetting = HarvesterSetting()
+
+    @dataclass
+    class NotifiedState(BaseData):
+        harvester_id: str = ""
+        date: str = ""  # Last notified date.
+        online: bool = False  # Last known online state.
 
     launcher_id: str = ""
     username: str = ""
     setting: AccountSetting = AccountSetting()
     harvesters: List[Harvester] = field(default_factory=list)
     discord_verified: bool = False
+
+    # This field is only available to back-end, not front-end.
+    notified_states: List[NotifiedState] = field(default_factory=list)
+
+    def get_notified_state(self, harvester_id: str):
+        for state in self.notified_states:
+            if state.harvester_id == harvester_id:
+                return state
+        return None
 
 
 @dataclass_json
@@ -226,8 +241,7 @@ class FarmerInfo:
 
         @dataclass
         class Health:
-            name: str  # Health name (offline, low partial, ...etc)
-            detail: str  #  Detailed message about health.
+            online: bool = True  # Health name (offline, low partial, ...etc)
 
         harvester_id: str = ""  # Hex string ID of this harvester.
         alias: str = ""  # User defined alias name for this harvester.
@@ -239,7 +253,7 @@ class FarmerInfo:
         # List of x number of partials sent by this farmer.
         partials: List[Partial] = field(default_factory=list)
         difficulty: int = 0  # Harvester current difficultly settings.
-        healths: List[Health] = field(default_factory=list)
+        health: Health = Health()
         hide: bool = False  # Whether to show obsolete harvester or not.
 
     @dataclass
