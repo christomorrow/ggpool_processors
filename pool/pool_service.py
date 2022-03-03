@@ -362,6 +362,8 @@ class PoolService(pool.Pool):
     def compute_farmer_statistics(self, farmer, global_points, payouts, row_dict, rank, account_info):
         if account_info:
             farmer.alias = account_info.setting.launcher_alias
+        else:
+            farmer.alias = ""
         farmer.rank = rank
         farmer.share_percent = round((farmer.points / float(global_points)) * 100, 4)
 
@@ -449,6 +451,8 @@ class PoolService(pool.Pool):
             setting = settings.get(harvester.harvester_id)
             if setting:
                 harvester.alias = setting.name
+            else:
+                harvester.alias = ""
 
             partials = harvester_partials.get(harvester.harvester_id, [])
             partial_dates = set(p.date for p in partials)
