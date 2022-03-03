@@ -391,6 +391,9 @@ async def start():
     await api_server.start()
 
     allow_cors = api_server.args.mode != "prod"
+    # TODO: Disable CORS.  Allow CORS while we're developing.
+    allow_cors = True
+    allow_credentials = api_server.args.mode == "test"
     app = web.Application()
     # TODO: Where to secure this encryption key?
     setup(app, EncryptedCookieStorage(b"TODO FIXME I'm insecure 32-chars"))
@@ -398,7 +401,7 @@ async def start():
     if allow_cors:
         app.middlewares.append(cors_middleware(
             allow_all=True,
-            allow_credentials=True,
+            allow_credentials=allow_credentials,
         ))
 
     app.middlewares.append(session_middleware)
