@@ -484,7 +484,7 @@ class PoolService(pool.Pool):
         # The expected minimum gap between partial submission. Each gap is 10 minutes.
         # These numbers are based on looking at everyone's farm averages.
         plot_size_to_min_gaps = {
-            5: 16,
+            0: 16,
             10: 8,
             20: 4,
             30: 3,
@@ -493,15 +493,14 @@ class PoolService(pool.Pool):
         additional_wait_minute = 5  # Additional minutes after gap trigger to signal harvester offline.
         plot_size_steps = sorted(plot_size_to_min_gaps.keys())
         for harvester in farmer.harvesters:
-            if harvester.plot_size < 5:
-                # We don't look at harvester with less than 5TiB. Consumer should check size as well.
-                continue
-            size_step = [s for s in plot_size_steps if s >= harvester.plot_size][-1]
+            size_step = [s for s in plot_size_steps if harvester.plot_size >= s][-1]
             min_gap = plot_size_to_min_gaps[size_step]
 
             # Debugging for time since last partial.
             #difference = datetime_utcnow() - dateutil_parser.parse(harvester.last_seen)
-            #print("HARVESTER LAST MINUTE:", difference.total_seconds() / 60)
+            #print("Harvester last partial minute:", difference.total_seconds() / 60)
+            #print("plot_size %s plot_size_steps %s size_step %s min_gap %s" %
+            #      (harvester.plot_size, plot_size_steps, size_step, min_gap))
 
             harvester.health.online = within_minute(harvester.last_seen, min_gap * 10 + additional_wait_minute)
 
