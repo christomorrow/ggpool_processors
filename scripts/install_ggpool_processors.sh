@@ -47,6 +47,7 @@ pushd "$PROJECT_DIR"
 python3 -m venv ./venv
 source ./venv/bin/activate
 pip install ../chia-blockchain/
+pip install discord.py==1.7.3
 pip install -r requirements.txt
 popd
 echo "Succesfully installed ggpool_processors."

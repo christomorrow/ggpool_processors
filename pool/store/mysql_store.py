@@ -31,7 +31,7 @@ class MysqlStore:
         self.hostname = socket.gethostname()
         self.lock = asyncio.Lock()
 
-    async def connect(self, host, loop=None, db_name: str=None, enable_ssl=False, min_connection=3):
+    async def connect(self, host, loop=None, db_name: str=None, enable_ssl=True, min_connection=3):
         async with self.lock:
             if self.db_pool:
                 return
