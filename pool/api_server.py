@@ -55,14 +55,15 @@ class ApiServer:
     def __init__(self):
         with open(os.getcwd() + "/config.yaml") as f:
             self.config: Dict = yaml.safe_load(f)
+        self.args, _ = parser.parse_known_args()
         self.store = ApiStore()
         self.host = self.config["api_server"]["server_host"]
         self.port = int(self.config["api_server"]["server_port"])
-        self.args, _ = parser.parse_known_args()
 
     async def start(self):
         db_name = "chia" if self.args.mode == "prod" else "chia_staging"
-        await self.store.connect(self.config["database_host"], db_name=db_name)
+        enable_ssl = self.args.mode == "prod"
+        await self.store.connect(self.config["database_host"], db_name=db_name, enable_ssl=enable_ssl)
         config, _ = await self.store.get_pool_configs()
         self.config.update(config)
         loki_logger.enable_logging(

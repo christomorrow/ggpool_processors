@@ -249,8 +249,6 @@ class FarmerInfo:
         alias: str = ""  # User defined alias name for this harvester.
         plot_size: float = 0  # The avaverage space size for this harvester in TiB.
         plot_sizes: List[PlotSize] = field(default_factory=list)
-        valid_partial: int = 0  # Number of valid partials.
-        invalid_partial: int = 0  # Number of invalid partials.
         last_seen: str = ""  # Last seen datetime.
         # List of x number of partials sent by this farmer.
         partials: List[Partial] = field(default_factory=list)

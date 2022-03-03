@@ -465,9 +465,6 @@ class PoolService(pool.Pool):
             if harvester.plot_sizes:
                 harvester.plot_size = harvester.plot_sizes[-1].size
 
-            harvester.valid_partial = sum(1 for p in harvester.partials if p.valid != -1)
-            harvester.invalid_partial = len(harvester.partials) - harvester.valid_partial
-
             # If there are partials within the last minute, show harvester, otherwise go with settings.
             if within_minute(harvester.last_seen, 1):
                 harvester.hide = False
