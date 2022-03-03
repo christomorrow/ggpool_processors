@@ -152,7 +152,7 @@ class AccountInfo(AccountInfoPrivate):
     class Harvester(BaseData):
         @dataclass
         class HarvesterSetting(BaseData):
-            name: str = ""
+            alias: str = ""
             hide: bool = False
         id: str = ""
         setting: HarvesterSetting = HarvesterSetting()

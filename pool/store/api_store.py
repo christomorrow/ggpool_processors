@@ -58,7 +58,7 @@ class ApiStore(PoolStore):
         async with self.pool(aiomysql.DictCursor) as (connection, cursor):
             await cursor.execute(
                 "SELECT statistics, launcher_id, points, is_pool_member, xch, timestamp, "
-                "total_paid_xch, num_found_block, alias FROM farmers WHERE launcher_id=%s", launcher_id)
+                "total_paid_xch, num_found_block FROM farmers WHERE launcher_id=%s", launcher_id)
             row = await cursor.fetchone()
             if row:
                 statistics_json = (gzip.decompress(row["statistics"]).decode('utf-8')
@@ -71,7 +71,6 @@ class ApiStore(PoolStore):
                 farmer.date = datetime_format_iso(row["timestamp"])
                 farmer.total_paid_xch = int(row["total_paid_xch"]) / (10 ** 12)
                 farmer.num_found_block = int(row["num_found_block"])
-                farmer.alias = row["alias"]
                 return farmer
             return None
 
@@ -86,25 +85,30 @@ class ApiStore(PoolStore):
             return None
 
     async def get_account_info_for_launcher_id(self, launcher_id: str) -> AccountInfo:
-        query_template = (
-                "SELECT launcher_id, username, settings, salt, password_hash, created_on, last_modified, "
-                "harvesters, discord_verified FROM accounts WHERE launcher_id=%s")
-        query_params = (launcher_id,)
         async with self.pool() as (connection, cursor):
-            await cursor.execute(query_template, query_params)
-            row = await cursor.fetchone()
-            if not row:
+            await cursor.execute("SELECT launcher_id, username, settings, salt, password_hash, created_on, last_modified, "
+            "discord_verified FROM accounts WHERE launcher_id=%s", launcher_id)
+            account_row = await cursor.fetchone()
+            if not account_row:
                 return None
+
+            await cursor.execute("SELECT harvester_id, alias, hide FROM harvesters WHERE launcher_id=%s", launcher_id)
+            harvester_rows = await cursor.fetchall()
+            harvesters = []
+            for row in harvester_rows:
+                setting = AccountInfo.Harvester.HarvesterSetting(row[1], bool(row[2]))
+                harvesters.append(AccountInfo.Harvester(row[0], setting))
+
             account = AccountInfo()
-            account.launcher_id = row[0]
-            account.username = row[1]
-            account.setting = AccountSetting.from_json(row[2])
-            account.salt = row[3]
-            account.password_hash = row[4]
-            account.created_on = row[5]
-            account.last_modified = row[6]
-            account.harvesters = AccountInfo.Harvester.schema().load(json.loads(row[7]), many=True)
-            account.discord_verified = bool(row[8])
+            account.launcher_id = account_row[0]
+            account.username = account_row[1]
+            account.setting = AccountSetting.from_json(account_row[2])
+            account.salt = account_row[3]
+            account.password_hash = account_row[4]
+            account.created_on = account_row[5]
+            account.last_modified = account_row[6]
+            account.discord_verified = bool(account_row[7])
+            account.harvesters = harvesters
             return account
 
     async def get_account_info_for_username(self, username: str) -> AccountInfo:
@@ -127,18 +131,20 @@ class ApiStore(PoolStore):
             account.last_modified = row[6]
             return account
 
-    async def get_account_harvesters(self, launcher_id: str) -> List[AccountInfo.Harvester]:
-        query_template = ("SELECT harvesters FROM accounts WHERE launcher_id=%s", launcher_id)
+    async def get_account_harvester(self, launcher_id: str, harvester_id: str) -> AccountInfo.Harvester:
         async with self.pool() as (connection, cursor):
-            await cursor.execute(*query_template)
+            await cursor.execute(
+                "SELECT alias, hide FROM harvesters WHERE launcher_id=%s AND harvester_id=%s",
+                (launcher_id, harvester_id))
             row = await cursor.fetchone()
             if not row:
                 return None
-            return AccountInfo.Harvester.schema().load(json.loads(row[0]), many=True)
+            setting = AccountInfo.Harvester.HarvesterSetting(row[0], bool(row[1]))
+            return AccountInfo.Harvester(harvester_id, setting)
 
-    async def put_account_harvesters(self, launcher_id: str, harvesters: List[AccountInfo.Harvester]):
-        query_template = "UPDATE accounts SET harvesters=%s WHERE launcher_id=%s"
-        query_params = (json.dumps(AccountInfo.Harvester.schema().dump(harvesters, many=True)), launcher_id)
+    async def put_account_harvester_setting(self, launcher_id: str, harvester: AccountInfo.Harvester):
+        query_template = "UPDATE harvesters SET alias=%s, hide=%s WHERE harvester_id=%s AND launcher_id=%s"
+        query_params = (harvester.setting.alias, int(harvester.setting.hide), harvester.id, launcher_id)
         async with self.pool() as (connection, cursor):
             await cursor.execute(query_template, query_params)
             await connection.commit()

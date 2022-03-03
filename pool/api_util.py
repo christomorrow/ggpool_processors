@@ -54,7 +54,8 @@ class InputValidator:
         return all(ord(c) < 128 for c in self.value), f"Invalid characters in {self.name}."
 
     def no_whitespace_chars(self):
-        assert not self.value.isspace() and self.value.isprintable(), f"Invalid characters in {self.name}."
+        assert not self.value.isspace(), f"Cannot contain whitespaces in {self.name}."
+        assert self.value.isprintable(), f"Invalid characters in {self.name}."
 
 
 class UsernameValidator(InputValidator):

@@ -282,7 +282,8 @@ async def create_table(loop, clear_table, db_name):
                 "harvester_id VARCHAR(100) NOT NULL PRIMARY KEY,"  # dataclass name.
                 "alias VARCHAR(100),"  # Front-end label for discount.
                 "difficulty bigint,"  # Farmer current difficultly settings.
-                "launcher_id VARCHAR(100)"  # Unique farmer ID provided by farmer client.
+                "launcher_id VARCHAR(100),"  # Unique farmer ID provided by farmer client.
+                "hide tinyint DEFAULT 0"
                 ")"
             )
         )

@@ -2,6 +2,7 @@
 
 Test endpoints:
 http://127.0.0.1:8080/api/farmer_info?launcher_id=20708ff7c8b109080e0de56621361f2a3766ee5d2247e57fbbc1778cf4dc7173
+https://www.ggpool.org/api/farmer_info?launcher_id=b1b1e981da9c962d0a901461fa74391e5bca6824405acb7a75232d04b043a14b
 http://127.0.0.1:8080/api/pool_info
 http://127.0.0.1:8080/api/leaderboard
 http://127.0.0.1:8080/api/global_info
@@ -171,14 +172,15 @@ class ApiServer:
 
     async def update_account_setting(self, launcher_id: str, data: Dict) -> web.Response:
         new_settings = AccountSetting.from_json(data.get("setting"))
-        new_settings.launcher_alias = new_settings.launcher_alias.strip()
+        if new_settings.launcher_alias:
+            new_settings.launcher_alias = new_settings.launcher_alias.strip()
         DiscordUsernameValidator.validate(new_settings.discord_username)
         LauncherAliasValidator.validate(new_settings.launcher_alias)
 
         account_info = await self.store.get_account_info_for_launcher_id(launcher_id)
         if account_info.setting.launcher_alias != new_settings.launcher_alias:
             all_launcher_aliases = await self.store.get_all_launcher_aliases()
-            if new_settings.launcher_alias in all_launcher_aliases:
+            if new_settings.launcher_alias and new_settings.launcher_alias in all_launcher_aliases:
                 return web.Response(status=HTTPStatus.BAD_REQUEST, text="Launcher alias already exists.")
             account_info.setting.launcher_alias = new_settings.launcher_alias
 
@@ -224,36 +226,24 @@ class ApiServer:
     async def update_harvester_setting(self, launcher_id: str, data: Dict) -> web.Response:
         """Updates a single harvester settings."""
         new_harvester = AccountInfo.Harvester.from_json(data.get("harvester"))
-        new_harvester.setting.name = new_harvester.setting.name.strip()
-        HarvesterAliasValidator.validate(new_harvester.setting.name)
+        if new_harvester.setting.alias:
+            new_harvester.setting.alias = new_harvester.setting.alias.strip()
+        HarvesterAliasValidator.validate(new_harvester.setting.alias)
         # TODO: Validate boolean value new_harvester.setting.hide ?
 
-        harvesters = await self.store.get_account_harvesters(launcher_id)
+        harvester = await self.store.get_account_harvester(launcher_id, new_harvester.id)
+        if not harvester:
+            return web.Response(status=HTTPStatus.BAD_REQUEST, text="Harvester does not exist.")
 
-        if new_harvester.setting.name:
-            new_name = new_harvester.setting.name
-            if any(h.setting.name == new_name and h.id != new_harvester.id for h in harvesters):
-                return web.Response(status=HTTPStatus.BAD_REQUEST, text="Harvester name already exists.")
-
-        found_harvesters = [h for h in harvesters if h.id == new_harvester.id]
-        if found_harvesters:
-            harvester = found_harvesters[0]
-            if new_harvester.setting.name != harvester.setting.name:
-                if any(h.setting.name == new_harvester.setting.name for h in harvesters):
-                    return web.Response(status=HTTPStatus.BAD_REQUEST, text="Harvester name already exists.")
-            harvester.setting = new_harvester.setting
-        else:
-            # TODO: Recreate AccountInfo.Harvester from new_harvester if needed.
-            harvesters.append(new_harvester)
-        # We won't bother checking if farmer's harvester exists.  We'll save validated harvester
-        # settings coming from the user but add a hard check here for absurd values.
-        if len(harvesters) > 100:
-            logging.error(
-                "Found farmer %s with more than 100 harvesters.  Not updating. Please review.",
-                launcher_id)
-            return web.Response(status=HTTPStatus.BAD_REQUEST, text="Failed to update harvester settings.")
-
-        await self.store.put_account_harvesters(launcher_id, harvesters)
+        has_change = False
+        if new_harvester.setting.alias != harvester.setting.alias:
+            harvester.setting.alias = new_harvester.setting.alias
+            has_change = True
+        if new_harvester.setting.hide != harvester.setting.hide:
+            harvester.setting.hide = new_harvester.setting.hide
+            has_change = True
+        if has_change:
+            await self.store.put_account_harvester_setting(launcher_id, harvester)
         return web.Response()
 
     @Limit(max_calls=100)

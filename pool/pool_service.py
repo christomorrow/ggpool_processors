@@ -131,11 +131,9 @@ class PoolService(pool.Pool):
             days_ago = datetime.utcnow() - timedelta(days = 30)
             timestamps = StatisticTimestamps(days_ago, days_ago)
         update_farmer_discount_watch = StopWatch(mins=30, first_run=self.first_run)
-        update_harvester_data_watch = StopWatch(mins=5, first_run=self.first_run)
         integrity_check_watch = StopWatch(mins=10, first_run=self.first_run)
         send_discord_notification_watch = StopWatch(mins=5, first_run=self.first_run)
 
-        harvester_data = {}
         farmers = []
         while not await exit_watcher.is_set():
             try:
@@ -148,9 +146,6 @@ class PoolService(pool.Pool):
                 farmer_ranks = dict((f.launcher_id, i) for i, f in enumerate(farmers))
                 promotions = await self.store.get_available_promotions()
 
-                if update_harvester_data_watch.expired():
-                    harvester_data = await self.store.get_harvester_data()
-
                 for farmer in farmers:
                     self.compute_farmer_statistics(
                         farmer,
@@ -162,7 +157,6 @@ class PoolService(pool.Pool):
                     self.compute_harvester_info(
                         farmer,
                         partials.get(farmer.launcher_id, {}),
-                        harvester_data.get(farmer.launcher_id, {}),
                         account_infos.get(farmer.launcher_id))
 
                 await self.compute_leaderboard_info(farmers)  # Done after compute_farmer_statistics.
@@ -172,6 +166,8 @@ class PoolService(pool.Pool):
                 farmer_discounts = {}
                 if update_farmer_discount_watch.expired():
                     self.compute_farmer_discounts(farmers, farmer_discounts, promotions["FeeDiscount"])
+
+                await self.store.clear_harvester_hide_state()
 
                 # Save farmer info last.
                 await self.store.update_farmer_statistics(farmers, farmer_discounts, check_integrity=False)
@@ -439,7 +435,7 @@ class PoolService(pool.Pool):
 
         harvester.plot_sizes = [p for p in harvester.plot_sizes if within_24_hour(p.date)]
 
-    def compute_harvester_info(self, farmer, harvester_partials, harvester_data, account_info):
+    def compute_harvester_info(self, farmer, harvester_partials, account_info):
         existing_ids = set(h.harvester_id for h in farmer.harvesters)
         for harvester_id in harvester_partials.keys():
             if harvester_id not in existing_ids:
@@ -449,8 +445,8 @@ class PoolService(pool.Pool):
 
         for harvester in farmer.harvesters:
             setting = settings.get(harvester.harvester_id)
-            if setting:
-                harvester.alias = setting.name
+            if setting and setting.alias:
+                harvester.alias = setting.alias
             else:
                 harvester.alias = ""
 
@@ -470,10 +466,10 @@ class PoolService(pool.Pool):
                 harvester.plot_size = harvester.plot_sizes[-1].size
 
             # If there are partials within the last minute, show harvester, otherwise go with settings.
-            if within_minute(harvester.last_seen, 1):
+            if setting and setting.hide:
+                harvester.hide = True
+            elif within_minute(harvester.last_seen, 5):
                 harvester.hide = False
-            elif setting:
-                harvester.hide = setting.hide
 
         # Remove obsolete harvester.
         min_obsolete_harvester_days = 7
@@ -501,10 +497,11 @@ class PoolService(pool.Pool):
             min_gap = plot_size_to_min_gaps[size_step]
 
             # Debugging for time since last partial.
-            #difference = datetime_utcnow() - dateutil_parser.parse(harvester.last_seen)
-            #print("Harvester last partial minute:", difference.total_seconds() / 60)
-            #print("plot_size %s plot_size_steps %s size_step %s min_gap %s" %
-            #      (harvester.plot_size, plot_size_steps, size_step, min_gap))
+            #if farmer.launcher_id == POOLS_LAUNCHER_IDS[0]:
+            #    difference = datetime_utcnow() - dateutil_parser.parse(harvester.last_seen)
+            #    logging.debug("Harvester last partial minute: %s", difference.total_seconds() / 60)
+            #    logging.debug("plot_size %s plot_size_steps %s size_step %s min_gap %s" %
+            #                  (harvester.plot_size, plot_size_steps, size_step, min_gap))
 
             harvester.health.online = within_minute(harvester.last_seen, min_gap * 10 + additional_wait_minute)
 

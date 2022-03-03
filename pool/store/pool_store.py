@@ -811,12 +811,6 @@ class PoolStore(MysqlStore):
             rows = await cursor.fetchall()
             return dict((launcher_id, discount) for launcher_id, discount in rows)
 
-    async def get_harvester_data(self) -> Dict[str, str]:
-        async with self.pool() as (connection, cursor):
-            await cursor.execute("SELECT harvester_id, alias FROM harvesters")
-            rows = await cursor.fetchall()
-            return dict((harvester_id, {"alias": alias}) for harvester_id, alias in rows)
-
     async def get_all_harvester_ids(self) -> Set[str]:
         async with self.pool() as (connection, cursor):
             await cursor.execute("SELECT harvester_id FROM harvesters")
@@ -892,13 +886,25 @@ class PoolStore(MysqlStore):
         async with self.pool() as (connection, cursor):
             await cursor.execute("SELECT launcher_id, settings, harvesters, notified_states, "
                                  "discord_verified FROM accounts")
-            rows = await cursor.fetchall()
+            account_rows = await cursor.fetchall()
+
+            await cursor.execute("SELECT launcher_id, harvester_id, alias, hide FROM harvesters")
+            harvester_rows = await cursor.fetchall()
+            launcher_to_harvesters = {}
+            for row in harvester_rows:
+                setting = AccountInfo.Harvester.HarvesterSetting(row[2], bool(row[3]))
+                harvester = AccountInfo.Harvester(row[1], setting)
+                if row[0] in launcher_to_harvesters:
+                    launcher_to_harvesters[row[0]].append(harvester)
+                else:
+                    launcher_to_harvesters[row[0]] = [harvester]
+
             account_infos = {}
-            for row in rows:
+            for row in account_rows:
                 account = AccountInfo()
                 account.launcher_id = row[0]
                 account.setting = AccountSetting.from_json(row[1])
-                account.harvesters = AccountInfo.Harvester.schema().load(json.loads(row[2]), many=True)
+                account.harvesters = launcher_to_harvesters.get(row[0], [])
                 account.notified_states = AccountInfo.NotifiedState.schema().load(json.loads(row[3]), many=True)
                 account.discord_verified = bool(row[4])
                 account_infos[row[0]] = account
@@ -918,3 +924,8 @@ class PoolStore(MysqlStore):
         data = [(json.dumps(AccountInfo.NotifiedState.schema().dump(a.notified_states, many=True)), a.launcher_id) for a in accounts]
         await self.execute_multi(
             "UPDATE accounts SET notified_states=%s WHERE launcher_id=%s", data)
+
+    async def clear_harvester_hide_state(self):
+        async with self.pool() as (connection, cursor):
+            await cursor.execute("UPDATE harvesters SET hide=0 Where hide=1")
+            await connection.commit()
