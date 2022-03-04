@@ -759,7 +759,6 @@ class PoolStore(MysqlStore):
                 status = "confirmed" if row[2] == 1 else "pending"
                 block = row[4] if row[2] == 1 else "pending"
                 coin_id = row[3] if row[3] else "pending"
-                time_now = row[1]
                 amount = uint64(row[5]) / (10 ** 12)
                 result_dict[row[0]].append(FarmerInfo.Payout(
                     datetime_format_iso(row[1]), status, coin_id, block, 0, amount, row[6]))
@@ -881,6 +880,19 @@ class PoolStore(MysqlStore):
                 [batch_id] + payout_ids)
             await connection.commit()
             return batch_id
+
+    async def get_bare_account_info(self, launcher_id: str) -> AccountInfo:
+        async with self.pool() as (connection, cursor):
+            await cursor.execute("SELECT settings, discord_verified FROM accounts "
+                                 "WHERE launcher_id=%s", launcher_id)
+            account_row = await cursor.fetchone()
+            if not account_row:
+                return None
+            account = AccountInfo()
+            account.launcher_id = launcher_id
+            account.setting = AccountSetting.from_json(account_row[0])
+            account.discord_verified = bool(account_row[1])
+            return account
 
     async def get_all_account_infos(self) -> Dict[str, AccountInfo]:
         async with self.pool() as (connection, cursor):

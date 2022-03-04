@@ -86,7 +86,7 @@ class ApiStore(PoolStore):
 
     async def get_account_info_for_launcher_id(self, launcher_id: str) -> AccountInfo:
         async with self.pool() as (connection, cursor):
-            await cursor.execute("SELECT launcher_id, username, settings, salt, password_hash, created_on, last_modified, "
+            await cursor.execute("SELECT username, settings, salt, password_hash, created_on, last_modified, "
             "discord_verified FROM accounts WHERE launcher_id=%s", launcher_id)
             account_row = await cursor.fetchone()
             if not account_row:
@@ -100,14 +100,14 @@ class ApiStore(PoolStore):
                 harvesters.append(AccountInfo.Harvester(row[0], setting))
 
             account = AccountInfo()
-            account.launcher_id = account_row[0]
-            account.username = account_row[1]
-            account.setting = AccountSetting.from_json(account_row[2])
-            account.salt = account_row[3]
-            account.password_hash = account_row[4]
-            account.created_on = account_row[5]
-            account.last_modified = account_row[6]
-            account.discord_verified = bool(account_row[7])
+            account.launcher_id = launcher_id
+            account.username = account_row[0]
+            account.setting = AccountSetting.from_json(account_row[1])
+            account.salt = account_row[2]
+            account.password_hash = account_row[3]
+            account.created_on = account_row[4]
+            account.last_modified = account_row[5]
+            account.discord_verified = bool(account_row[6])
             account.harvesters = harvesters
             return account
 
