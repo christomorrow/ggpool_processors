@@ -235,12 +235,16 @@ class RewardProcessor(pool.Pool):
                                     # Uncomment to enable for collecting coin data for each farmer.
                                     #self.collect_test_coin(farmer, spend_bundle)
 
+                                    webhook_url = None
                                     if self.args.mode == "prod":
-                                        await discord_bot.send_block_win(
-                                            self.pool_config["discord_block_win_webhook"],
-                                            confirmed_block_index,
-                                            farmer.launcher_id.hex()
-                                        )
+                                        webhook_url = self.pool_config["discord_block_win_webhook"]
+                                    account_info = await self.store.get_bare_account_info(farmer.launcher_id.hex())
+                                    await discord_bot.send_block_win(
+                                        webhook_url,
+                                        confirmed_block_index,
+                                        farmer.launcher_id.hex(),
+                                        account_info
+                                    )
 
                             await self.test.passed()
                         else:

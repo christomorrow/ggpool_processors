@@ -15,9 +15,15 @@ intents = discord.Intents.default()
 intents.members = True  # Allows listing members in Discord server.  Also requires enabling in app.
 logger = logging.getLogger('discord')
 logger.setLevel(logging.INFO)
+STAGING_WEB_HOOK_URL = "https://discord.com/api/webhooks/925001687872184361/nbQP4NHCo0YOkv4oJZBhlLzK-VwVsnRwRi-xkDBkOJ9BbLeHgYwPnOSskUvspNskXjXE"
 
 
-async def send_block_win(webhook_url, block_number, farmer_id):
+async def send_block_win(webhook_url, block_number, farmer_id, account_info):
+    if not webhook_url:
+        webhook_url = STAGING_WEB_HOOK_URL
+    farmer_alias = farmer_id
+    if account_info and account_info.setting.launcher_alias:
+        farmer_alias = account_info.setting.launcher_alias
     async with aiohttp.ClientSession() as session:
         webhook = Webhook.from_url(webhook_url, adapter=AsyncWebhookAdapter(session))
         embed = discord.Embed(
@@ -25,7 +31,7 @@ async def send_block_win(webhook_url, block_number, farmer_id):
             color=635122)
         embed.add_field(name="Block", value=block_number)
         embed.add_field(name="\u200b", value="\u200b", inline=True)
-        embed.add_field(name="Farmer", value="[%s](%s/%s)" % (farmer_id, FARMER_URL, farmer_id))
+        embed.add_field(name="Farmer", value="[%s](%s/%s)" % (farmer_alias, FARMER_URL, farmer_id))
 
         # Ignore whatever happens here.
         try:
