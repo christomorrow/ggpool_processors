@@ -232,7 +232,7 @@ class PoolService(pool.Pool):
             harvester_id_short = harvester.harvester_id[0:8]
             harvester_alias = harvester.alias if harvester.alias else harvester_id_short
             harvester_link = f"https://www.ggpool.org/farmer/{account.launcher_id}?harvester={harvester_id_short}"
-            message = "Your harvester (%s) has gone offline: %s" % (harvester_alias, harvester_link)
+            message = "Your harvester (%s) has not submit any partial recently: %s" % (harvester_alias, harvester_link)
             dm_messages.append((account.setting.discord_username, message))
         discord_dm = discord_bot.DiscordDM(self.pool_config)
         await discord_dm.send(dm_messages)

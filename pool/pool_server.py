@@ -11,6 +11,7 @@ import string
 import urllib
 import aiohttp
 import yaml
+from urllib.parse import urlparse
 
 from blspy import AugSchemeMPL, G2Element
 from aiohttp import web
@@ -89,7 +90,9 @@ class PoolServer(Pool):
 
         self.host = self.pool_config["server"]["server_host"]
         self.port = int(self.pool_config["server"]["server_port"])
-        self.region = self.pool_config["region"].rstrip(string.digits)  # Strip ending integer (e.g. us1).
+
+        # Unused since we merged asia and euro to us.
+        #self.region = self.pool_config["region"].rstrip(string.digits)  # Strip ending integer (e.g. us1).
 
         # We target these many partials for this number of seconds. We adjust after receiving this many partials.
 
@@ -165,7 +168,7 @@ class PoolServer(Pool):
         return web.Response(text="Chia GGPool")
 
     @Limit(max_calls=500)
-    async def get_pool_info(self, _) -> web.Response:
+    async def get_pool_info(self, request) -> web.Response:
         """Allows clients to fetch information about a pool.
 
         returns a JSON response with the following data:
@@ -183,6 +186,7 @@ class PoolServer(Pool):
         }
         ```
         """
+        logging.debug("get_pool_info region: %s", self.get_request_region(request))
         res: GetPoolInfoResponse = GetPoolInfoResponse(
             self.info_name,
             self.info_logo_url,
@@ -351,7 +355,7 @@ class PoolServer(Pool):
 
         # Process the request.
         put_farmer_response = await self.update_farmer(put_farmer_request,
-                                                       post_metadata_from_request(request_obj))
+                                                       post_metadata_from_request(request_obj), request_obj)
 
         logging.debug(
             f"put_farmer response {put_farmer_response}, "
@@ -433,6 +437,7 @@ class PoolServer(Pool):
     @Limit(max_calls=500)
     async def login(self, request_obj) -> web.Response:
         """Redirect farmer to frontend server to private farmer page."""
+        logging.debug("get_pool_info region: %s", self.get_request_region(request_obj))
         raise web.HTTPFound(
             "https://ggpool.org/api/redirect_login?" + urllib.parse.urlencode(request_obj.rel_url.query))
 
@@ -514,12 +519,28 @@ class PoolServer(Pool):
             True,
             0,
             "0",
-            self.region
+            self.get_request_region(request)
         )
         await self.store.add_farmer_record(farmer_record)
         return PostFarmerResponse(self.welcome_message).to_json_dict()
 
-    async def update_farmer(self, request: PutFarmerRequest, metadata: RequestMetadata) -> Dict:
+    def get_request_region(self, request):
+        try:
+            domain = urlparse(str(request.url)).netloc
+            region = domain.split('.')[0]
+            assert region in ('asia1', 'us1', 'euro1', 'staging')
+            region_map = {
+                "asia1": "asia",
+                "us1": "us",
+                "euro1": "eu",
+                "staging": "us"
+            }
+            return region_map[region]
+        except Exception as e:
+            logging.error(f"Fail to fetch request region: {e}")
+            return "us"
+
+    async def update_farmer(self, request: PutFarmerRequest, metadata: RequestMetadata, request_obj) -> Dict:
         launcher_id = request.payload.launcher_id
         # First check if this launcher_id is currently blocked for farmer updates, if so there is no reason to validate
         # all the stuff below
@@ -588,7 +609,7 @@ class PoolServer(Pool):
                 else:
                     farmer_dict["difficulty"] = request.payload.suggested_difficulty
 
-        farmer_dict["region"] = self.region
+        farmer_dict["region"] = self.get_request_region(request_obj)
 
         if launcher_id in self.farmer_update_blocked:
             return response_dict
