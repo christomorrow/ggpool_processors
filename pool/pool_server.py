@@ -168,7 +168,7 @@ class PoolServer(Pool):
         return web.Response(text="Chia GGPool")
 
     @Limit(max_calls=500)
-    async def get_pool_info(self, request) -> web.Response:
+    async def get_pool_info(self, _) -> web.Response:
         """Allows clients to fetch information about a pool.
 
         returns a JSON response with the following data:
@@ -186,7 +186,6 @@ class PoolServer(Pool):
         }
         ```
         """
-        logging.debug("get_pool_info region: %s", self.get_request_region(request))
         res: GetPoolInfoResponse = GetPoolInfoResponse(
             self.info_name,
             self.info_logo_url,
@@ -305,7 +304,7 @@ class PoolServer(Pool):
             return authentication_token_error
 
         post_farmer_response = await self.add_farmer(
-            post_farmer_request, post_metadata_from_request(request_obj))
+            post_farmer_request, post_metadata_from_request(request_obj), request_obj)
 
         logging.debug(
             f"post_farmer response {post_farmer_response}, "
@@ -437,11 +436,10 @@ class PoolServer(Pool):
     @Limit(max_calls=500)
     async def login(self, request_obj) -> web.Response:
         """Redirect farmer to frontend server to private farmer page."""
-        logging.debug("get_pool_info region: %s", self.get_request_region(request_obj))
         raise web.HTTPFound(
             "https://ggpool.org/api/redirect_login?" + urllib.parse.urlencode(request_obj.rel_url.query))
 
-    async def add_farmer(self, request: PostFarmerRequest, metadata: RequestMetadata) -> Dict:
+    async def add_farmer(self, request: PostFarmerRequest, metadata: RequestMetadata, request_obj) -> Dict:
         farmer_record: Optional[FarmerRecord] = await self.store.get_farmer_record(request.payload.launcher_id)
         if farmer_record is not None:
             error_msg = f"Farmer with launcher_id {request.payload.launcher_id} already known."
@@ -519,7 +517,7 @@ class PoolServer(Pool):
             True,
             0,
             "0",
-            self.get_request_region(request)
+            self.get_request_region(request_obj)
         )
         await self.store.add_farmer_record(farmer_record)
         return PostFarmerResponse(self.welcome_message).to_json_dict()

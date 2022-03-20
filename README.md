@@ -21,6 +21,7 @@ pip install -r requirements.txt
 ### Windows
 ```
 .\venv\Scripts\python -m pool.api_server
+C:\Users\chris\venv\Scripts\python -m pool.api_server
 ```
 
 ### Windows PowerShell

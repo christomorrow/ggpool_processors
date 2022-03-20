@@ -163,6 +163,19 @@ async def create_table(loop, clear_table, db_name):
             ")"
         )
 
+        await cursor.execute(
+            "CREATE TABLE IF NOT EXISTS mojos("
+            "id bigint NOT NULL AUTO_INCREMENT PRIMARY KEY,"
+            "timestamp DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,"
+            "launcher_id VARCHAR(100),"  # Farmer unique ID.
+            "confirmed_block int,"  # Blockchain height at which payout is confirmed.
+            "is_confirmed tinyint,"  # Whether payment was successful.
+            "payout_instructions VARCHAR(100),"  # Farmer wallet ID which receives the payment.
+            "coin_hash VARCHAR(100),"  # Payout coin ID.
+            "label VARCHAR(100)"  # Name for type of mojos.
+            ")"
+        )
+
         #  Records for accumulating pool fee and keeping track of payout to pool's private wallet.
         await cursor.execute(
             "CREATE TABLE IF NOT EXISTS pool_fee_payouts("

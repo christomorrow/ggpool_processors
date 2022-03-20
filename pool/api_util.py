@@ -104,6 +104,19 @@ class DiscordUsernameValidator(InputValidator):
         assert re.search(r"^.{3,32}#[0-9]{4}$", self.value), "Invalid Discord username. Expected format: name#1234"
 
 
+class PayoutAddressValidator(InputValidator):
+    name = "Payout address"
+    def _validate(self):
+        # Empty value meaning user wants to go back to default address.
+        if not self.value:
+            return
+        self.str_length(64, 64)
+        try:
+            int(self.value, 16)
+        except ValueError:
+            raise AssertionError("Invalid payout address.")
+
+
 def obj_to_response(o: Any) -> web.Response:
     """Converts a python object into json. Used for RPC server which returns JSON.
 

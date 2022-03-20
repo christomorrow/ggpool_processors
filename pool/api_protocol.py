@@ -132,6 +132,7 @@ class AccountSetting:
     launcher_alias: str = ""
     discord_username: str = ""
     enable_notify: bool = False  # TODO: Do we need granular notification settings?
+    payout_address: str = ""
 
 
 class AccountInfoPrivate:
@@ -168,6 +169,7 @@ class AccountInfo(AccountInfoPrivate):
     setting: AccountSetting = AccountSetting()
     harvesters: List[Harvester] = field(default_factory=list)
     discord_verified: bool = False
+    payout_address_verified: bool = False
 
     # This field is only available to back-end, not front-end.
     notified_states: List[NotifiedState] = field(default_factory=list)
@@ -225,7 +227,7 @@ class FarmerInfo:
         label: Optional[str] = ""
 
     @dataclass
-    class Harvester:
+    class Harvester(BaseData):
         """Data for a single harvester."""
 
         @dataclass

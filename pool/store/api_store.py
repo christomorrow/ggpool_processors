@@ -87,7 +87,7 @@ class ApiStore(PoolStore):
     async def get_account_info_for_launcher_id(self, launcher_id: str) -> AccountInfo:
         async with self.pool() as (connection, cursor):
             await cursor.execute("SELECT username, settings, salt, password_hash, created_on, last_modified, "
-            "discord_verified FROM accounts WHERE launcher_id=%s", launcher_id)
+            "discord_verified, payout_address_verified FROM accounts WHERE launcher_id=%s", launcher_id)
             account_row = await cursor.fetchone()
             if not account_row:
                 return None
@@ -108,6 +108,7 @@ class ApiStore(PoolStore):
             account.created_on = account_row[4]
             account.last_modified = account_row[5]
             account.discord_verified = bool(account_row[6])
+            account.payout_address_verified = bool(account_row[7])
             account.harvesters = harvesters
             return account
 
@@ -149,10 +150,13 @@ class ApiStore(PoolStore):
             await cursor.execute(query_template, query_params)
             await connection.commit()
 
-    async def put_account_settings(self, launcher_id: str, setting: AccountSetting=None, discord_verified=None):
+    async def put_account_settings(self, launcher_id: str, setting: AccountSetting=None,
+                                   discord_verified=None, payout_address_verified=None):
         query_values = []
         if setting is not None:
             query_values.append(("settings", setting.to_json()))
+        if payout_address_verified is not None:
+            query_values.append(("payout_address_verified", int(payout_address_verified)))
         if discord_verified is not None:
             query_values.append(("discord_verified", int(discord_verified)))
 

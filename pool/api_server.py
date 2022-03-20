@@ -39,7 +39,7 @@ from .store.api_store import ApiStore
 from .api_util import (
     get_authorized_launcher_id, get_ssl_context, obj_to_compressed_response,
     error_handler_middleware, session_middleware, UsernameValidator, PasswordValidator,
-    HarvesterAliasValidator, LauncherAliasValidator, DiscordUsernameValidator)
+    HarvesterAliasValidator, LauncherAliasValidator, DiscordUsernameValidator, PayoutAddressValidator)
 from .util import ExitSignal, StopWatch, check_authentication_token
 from .tools import loki_logger, discord_bot
 from .rate_limiter import too_soon, Limit
@@ -176,6 +176,7 @@ class ApiServer:
             new_settings.launcher_alias = new_settings.launcher_alias.strip()
         DiscordUsernameValidator.validate(new_settings.discord_username)
         LauncherAliasValidator.validate(new_settings.launcher_alias)
+        PayoutAddressValidator.validate(new_settings.payout_address)
 
         account_info = await self.store.get_account_info_for_launcher_id(launcher_id)
         if account_info.setting.launcher_alias != new_settings.launcher_alias:
@@ -187,7 +188,7 @@ class ApiServer:
         account_info.setting.enable_notify = new_settings.enable_notify
 
         # TODO: Implement Discord spam blocking by storing a block list per user.
-
+        discord_verified = None
         if new_settings.discord_username != account_info.setting.discord_username:
             # Limit the frequency changing discord username to prevent spam.
             if new_settings.discord_username:
@@ -203,12 +204,23 @@ class ApiServer:
 
             if new_settings.discord_username:
                 asyncio.create_task(self.verify_discord_username(launcher_id, new_settings.discord_username))
+            discord_verified = False
 
-            await self.store.put_account_settings(launcher_id, account_info.setting, discord_verified=False)
-            return web.Response()
+        payout_address_verified = None
+        if new_settings.payout_address != account_info.setting.payout_address:
+            if new_settings.payout_address and too_soon("update_account_payout_address/launcher_id", launcher_id, 1, 30 * 60):
+                await self.store.put_account_settings(launcher_id, account_info.setting, discord_verified)
+                return web.Response(
+                    status=HTTPStatus.TOO_MANY_REQUESTS,
+                    text="Too frequent Payout address change request. You must wait 30 minutes.")
+            account_info.setting.payout_address = new_settings.payout_address
+            payout_address_verified = False
+            if account_info.setting.payout_address:
+                await self.store.add_mojo_payout(launcher_id, new_settings.payout_address, label="payout_address_change")
 
         # Save any changes to settings.
-        await self.store.put_account_settings(launcher_id, account_info.setting)
+        await self.store.put_account_settings(
+            launcher_id, account_info.setting, discord_verified, payout_address_verified)
         return web.Response()
 
     async def verify_discord_username(self, launcher_id: str, discord_username: str):

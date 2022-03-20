@@ -108,3 +108,13 @@ class PendingPayoutRecord(Streamable):
     launcher_id: bytes32
     payout_instructions: bytes32
     xch: uint64
+
+
+@dataclass(frozen=True)
+@streamable
+class MojoPayoutRecord(Streamable):
+    id: uint64
+    launcher_id: bytes32
+    payout_instructions: bytes32
+    xch: uint64
+    label: str

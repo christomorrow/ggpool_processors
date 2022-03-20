@@ -62,9 +62,75 @@ class PaymentProcessor(pool.Pool):
         # These 3 needs to be serialized since they modify farmer.xch.
         self.add_task(self.create_payment_loop)
         self.add_task(self.submit_payment_loop)
+        self.add_task(self.create_mojo_payment_loop)
 
         await self.test.passed()
         logging.info('Payment Processor started.')
+
+    async def create_mojo_payment_loop(self):
+        exit_watcher = ExitWatcher(self.exit_event, loop_interval_secs=60)
+        await self.node.wait_for_sync(self.exit_event)
+        MOJO_FEES = 1
+        MOJO_CONFIRMATION_SECURITY_THRESHOLD = 4
+        while not await exit_watcher.is_set():
+            try:
+                # We wait for sync so there's no bottleneck making payments.
+                await self.wallet.wait_for_sync(self.exit_event)
+
+                mojo_payouts: List[MojoPayoutRecord] = await self.store.get_mojo_payout()
+                pending_mojo_payments = []
+                for mojo in mojo_payouts:
+                    pending_mojo_payments.append(
+                        {
+                            "puzzle_hash": mojo.payout_instructions,
+                            "amount": mojo.xch,
+                            "id": mojo.id,
+                            "label": mojo.label,
+                            "launcher_id": mojo.launcher_id.hex()
+                        }
+                    )
+
+                for mojo_payment in pending_mojo_payments:
+                    logging.info("Submitting 1 mojo payment: %s", mojo_payment)
+                    try:
+                        wallet_rpc = self.wallet.get_client()
+                    except ValueError as e:
+                        self.print_loop_error(e)
+                        continue
+
+                    # Don't add failed payment back incase we did submit the payment.
+                    transaction: TransactionRecord = await wallet_rpc.send_transaction_multi(
+                        [mojo_payment], fee=MOJO_FEES
+                    )
+
+                    logging.debug(f"Mojo transaction: {transaction}")
+                    peak_height = await self.node.get_peak_height()
+
+                    fail_get_transaction_attemp = 0
+                    while (
+                        not transaction.confirmed
+                        or not (peak_height - transaction.confirmed_at_height) > MOJO_CONFIRMATION_SECURITY_THRESHOLD
+                    ):
+                        start_time = self.stat.start_time()
+                        try:
+                            transaction = await wallet_rpc.get_transaction(transaction.name)
+                        except Exception as e:
+                            logging.debug("mojo fail_get_transaction_attemp: %s", fail_get_transaction_attemp)
+                            logging.warning(e)
+                            fail_get_transaction_attemp += 1
+                            if fail_get_transaction_attemp > 3:
+                                await self.store.update_mojo_payment_fail(mojo_payment["id"])
+                                raise e
+                            await asyncio.sleep(10)
+                            continue
+                        peak_height = await self.node.get_peak_height()
+                        await asyncio.sleep(10)
+
+                    await self.store.update_mojo_payment_success(mojo_payment, transaction)
+                    logging.info("Successfully confirmed 1 mojo payment")
+
+            except Exception as e:
+                error_msg = self.print_loop_error(e)
 
     async def create_payment_loop(self):
         """Selects farmers that reach `payout_threshold` and make payments.
