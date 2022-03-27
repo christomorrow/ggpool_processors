@@ -28,6 +28,7 @@ LIMIT_DICT = {
     'post_login/username': LRUCache(CACHE_SIZE),
     'update_account_discord_username/launcher_id': LRUCache(CACHE_SIZE),
     'update_account_payout_address/launcher_id': LRUCache(CACHE_SIZE),
+    'get_download_payout_csv/launcher_id': LRUCache(CACHE_SIZE),
 }
 
 

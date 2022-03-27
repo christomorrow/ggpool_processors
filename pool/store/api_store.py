@@ -7,6 +7,8 @@ import json
 from uuid import uuid4
 from aiocache import cached, Cache
 from blspy import G1Element
+import io
+import csv
 
 from ..api_protocol import AccountSetting, FarmerInfo, GlobalInfo, PublicInfo, AccountInfo
 from .pool_store import PoolStore
@@ -209,3 +211,17 @@ class ApiStore(PoolStore):
             await cursor.execute("SELECT settings->>'$.launcher_alias' FROM accounts")
             rows = await cursor.fetchall()
             return set(r[0] for r in rows)
+
+    async def get_farmer_payout_csv(self, launcher_id: str) -> Any:
+        async with self.pool() as (connection, cursor):
+            await cursor.execute("SELECT timestamp, confirmed_block, xch, label, payout_instructions "
+                                 "FROM payouts WHERE launcher_id=%s ORDER BY id DESC", launcher_id)
+            rows = await cursor.fetchall()
+            csv_data = io.StringIO()
+            writer = csv.writer(csv_data, quoting=csv.QUOTE_NONNUMERIC)
+            writer.writerow(["date", "block", "xch", "type", "wallet_address"])
+            for row in rows:
+                row_list = list(row)
+                row_list[2] = row_list[2] / (10 ** 12)
+                writer.writerow(row_list)
+            return csv_data.getvalue()

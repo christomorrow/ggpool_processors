@@ -16,6 +16,7 @@ from hashlib import sha512
 from http import HTTPStatus
 import logging
 import os
+import time
 from typing import Dict
 import yaml
 import aiohttp
@@ -386,6 +387,24 @@ class ApiServer:
         await self.store.reset_account_password(launcher_id, password)
         return web.Response()
 
+    @Limit(max_calls=100)
+    async def get_download_payout_csv(self, request) -> web.Response:
+        launcher_id: str = await get_authorized_launcher_id(request)
+        if not launcher_id:
+            return web.Response(status=HTTPStatus.UNAUTHORIZED)
+
+        if too_soon('get_download_payout_csv/launcher_id', launcher_id, 1, 60 * 60):
+            return web.Response(
+                status=HTTPStatus.TOO_MANY_REQUESTS,
+                text="Too many request.  You must wait another hour to download payout CSV.")
+
+        payout_csv = await self.store.get_farmer_payout_csv(launcher_id)
+        headers = {"Content-disposition": "attachment"}
+        return web.Response(
+            body=payout_csv,
+            headers=headers
+        )
+
 
 async def start():
     logging.basicConfig(level=logging.DEBUG)
@@ -421,7 +440,8 @@ async def start():
             web.post("/api/login", api_server.post_login),
             web.post("/api/logout", api_server.post_logout),
             web.post("/api/register", api_server.post_register),
-            web.post("/api/reset_password", api_server.post_reset_password)
+            web.post("/api/reset_password", api_server.post_reset_password),
+            web.get("/api/download_payout_csv", api_server.get_download_payout_csv)
         ]
     )
 
