@@ -207,7 +207,7 @@ class Launcher:
             logging.info("Wallet already started.")
         else:
             # Wallet may take a minute to start.
-            await self.chia_command("chia start wallet-only", run_init=True, background=True)
+            await self.chia_command("chia start wallet", run_init=True, background=True)
             # TODO: Check and log when wallet starts up.
         await self.store.update_process_status("wallet", "started", self.ip_address)
         rpc_client = await WalletRpcClient.create(
@@ -241,7 +241,7 @@ class Launcher:
         await rpc_client.await_closed()
 
     async def stop_wallet(self):
-        result = await self.chia_command("chia stop wallet-only")
+        result = await self.chia_command("chia stop wallet")
         if "chia_wallet: Stopped" in result or "chia_wallet: Not running" in result:
             await self.store.update_process_status("wallet", "stopped")
             logging.info("Wallet stopped.")

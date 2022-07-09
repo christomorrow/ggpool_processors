@@ -1,7 +1,8 @@
 """Tests discord_bot.py
 
 .\venv\Scripts\python -m tests.discord_bot_test DiscordTooLTest.test_send_direct_message
-
+ C:\Users\chris\venv\Scripts\python -m tests.discord_bot_test DiscordTooLTest.test_send_block_win
+ 
 Note: You can ignore RuntimeError: Event loop is closed (not sure how to fix it).
 """
 

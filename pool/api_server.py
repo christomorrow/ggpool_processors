@@ -41,7 +41,7 @@ from .api_util import (
     get_authorized_launcher_id, get_ssl_context, obj_to_compressed_response,
     error_handler_middleware, session_middleware, UsernameValidator, PasswordValidator,
     HarvesterAliasValidator, LauncherAliasValidator, DiscordUsernameValidator, PayoutAddressValidator)
-from .util import ExitSignal, StopWatch, check_authentication_token
+from .util import ExitSignal, StopWatch, check_authentication_token, validate_payout_instruction
 from .tools import loki_logger, discord_bot
 from .rate_limiter import too_soon, Limit
 from .live_test_case import LiveStat
@@ -208,6 +208,7 @@ class ApiServer:
             discord_verified = False
 
         payout_address_verified = None
+        payout_instruction = None
         if new_settings.payout_address != account_info.setting.payout_address:
             if new_settings.payout_address and too_soon("update_account_payout_address/launcher_id", launcher_id, 1, 30 * 60):
                 await self.store.put_account_settings(launcher_id, account_info.setting, discord_verified)
@@ -216,12 +217,14 @@ class ApiServer:
                     text="Too frequent Payout address change request. You must wait 30 minutes.")
             account_info.setting.payout_address = new_settings.payout_address
             payout_address_verified = False
+            payout_instruction = ''
             if account_info.setting.payout_address:
-                await self.store.add_mojo_payout(launcher_id, new_settings.payout_address, label="payout_address_change")
+                payout_instruction = validate_payout_instruction(account_info.setting.payout_address)
+                await self.store.add_mojo_payout(launcher_id, payout_instruction, label="payout_address_change")
 
         # Save any changes to settings.
         await self.store.put_account_settings(
-            launcher_id, account_info.setting, discord_verified, payout_address_verified)
+            launcher_id, account_info.setting, discord_verified, payout_address_verified, payout_instruction)
         return web.Response()
 
     async def verify_discord_username(self, launcher_id: str, discord_username: str):

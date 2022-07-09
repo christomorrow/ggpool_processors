@@ -16,6 +16,7 @@ def get_new_difficulty(
     current_difficulty: int,
     current_time: uint64,
     min_difficulty: uint64,
+    max_difficulty: uint64
 ) -> uint64:
     """
     Given the last number_of_partials_target (or total partials we have) from a given farmer,
@@ -50,4 +51,4 @@ def get_new_difficulty(
 
     # Finally, this is the standard case of normal farming and slow (or no) growth, adjust to the new difficulty
     new_difficulty = current_difficulty * time_target / time_taken
-    return max(min_difficulty, new_difficulty)
+    return max(min_difficulty, min(max_difficulty, new_difficulty))

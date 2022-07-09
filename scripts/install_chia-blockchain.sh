@@ -31,13 +31,13 @@ fi
 
 # Clone to home directory.
 pushd ~/
-git clone "$GITHUB_PROJECT" --branch "$release"
+git clone "$GITHUB_PROJECT" --branch "$release" --recurse-submodules
 current_version=$(git --git-dir="$BLOCKCHAIN_PATH"/.git describe --tags)
 [ "$current_version" == "$release" ] || (echo "Unexpected version number: $current_version != $release" && exit 1)
 
 # Continue with installation.
 cd "$BLOCKCHAIN_PATH"
-sudo sh install.sh
+sh install.sh
 . ./activate
 chia init --fix-ssl-permissions
 if [[ -z "${CHIA_ROOT}" ]]; then

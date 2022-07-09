@@ -148,7 +148,7 @@ class WalletRpcClient(RpcClient):
 
 
     async def log_in_and_skip(self):
-        response = await self.client.log_in_and_skip(fingerprint=self.wallet_fingerprint)
+        response = await self.client.log_in(fingerprint=self.wallet_fingerprint)
         if response["success"]:
             self.logged_in = True
         else:
@@ -164,3 +164,6 @@ class WalletRpcClient(RpcClient):
 
     async def get_transaction(self, transaction_name):
         return await self.client.get_transaction(self.wallet_id, transaction_name)
+
+    async def create_signed_transaction(self, *args, **kwargs):
+        return await self.client.create_signed_transaction(*args, **kwargs)

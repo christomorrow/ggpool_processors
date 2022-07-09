@@ -121,7 +121,10 @@ First wallet address: txch1lq24n8sh6w5wc8cwlgwca7xvfyvax6vrjvak4xkwa4grwm3uxjes7
 Master private key (m): 0d9c3df799c0064440df45cf209917391e9e191cd092180a433a05fef8947bb4
 First wallet secret key (m/12381/8444/2/0): <PrivateKey 43422f849bd5d1cb52f6e440d43bc7e738544bdab7c195d1998e74dc89b9db40>
   Mnemonic seed (24 secret words):
-cargo poem reject dolphin initial visit tell crazy marble club drum below flip project amateur ahead engage decorate fence dawn ramp certain tent twin
+cargo poem reject dolphin initial visit
+tell crazy marble club drum below
+flip project amateur ahead engage decorate
+fence dawn ramp certain tent twin
 ```
 
 ### Farmer 2 Testnet wallet.

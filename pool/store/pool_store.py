@@ -63,7 +63,7 @@ class PoolStore(MysqlStore):
     async def add_farmer_record(self, farmer_record: FarmerRecord):
         async with self.pool() as (connection, cursor):
             await cursor.execute(
-                "INSERT INTO farmers (launcher_id, p2_singleton_puzzle_hash, delay_time, "
+                "INSERT IGNORE INTO farmers (launcher_id, p2_singleton_puzzle_hash, delay_time, "
                 "delay_puzzle_hash, authentication_public_key, singleton_tip, singleton_tip_state,"
                 "points, difficulty, payout_instructions, is_pool_member, region) "
                 "VALUES(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
@@ -203,7 +203,7 @@ class PoolStore(MysqlStore):
             await cursor.execute(f"SELECT launcher_id, xch, payout_instructions from farmers WHERE xch>%s", str(payout_threshold))
             rows = await cursor.fetchall()
 
-            await cursor.execute("SELECT launcher_id, settings->>'$.payout_address' FROM accounts WHERE payout_address_verified=1")
+            await cursor.execute("SELECT launcher_id, payout_instruction FROM accounts WHERE payout_address_verified=1")
             payout_rows = await cursor.fetchall()
             alt_payout_addresses = {r[0]: bytes.fromhex(r[1]) for r in payout_rows if r[1]}
 
@@ -877,17 +877,17 @@ class PoolStore(MysqlStore):
 
             if payment_target["label"] == "payout_address_change":
                 await cursor.execute(
-                    "UPDATE accounts SET payout_address_verified=1 WHERE launcher_id=%s AND payout_address_verified!=1",
-                    payment_target["launcher_id"])
+                    "UPDATE accounts SET payout_address_verified=1 WHERE launcher_id=%s AND payout_instruction=%s",
+                    (payment_target["launcher_id"], payment_target["puzzle_hash"].hex()))
 
     async def update_mojo_payment_fail(self, mojo_id):
         async with self.pool() as (connection, cursor):
             await cursor.execute("UPDATE mojos SET is_confirmed=0 WHERE id=%s", mojo_id)
 
-    async def add_mojo_payout(self, launcher_id, payout_address, label):
+    async def add_mojo_payout(self, launcher_id, payout_instruction, label):
         async with self.pool() as (connection, cursor):
             await cursor.execute("INSERT into mojos (launcher_id, payout_instructions, label) VALUES(%s, %s, %s)",
-                                 (launcher_id, payout_address, label))
+                                 (launcher_id, payout_instruction, label))
 
     async def insert_promo_payouts(self, payout_data):
         """Add to payouts records for processing payment."""

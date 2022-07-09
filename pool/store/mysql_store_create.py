@@ -63,7 +63,8 @@ async def create_table(loop, clear_table, db_name):
                 "discord_verified tinyint,"  # Boolean whether user has confirmed Discord username.
                 "notified_states JSON DEFAULT ('[]'),"
                 "created_on DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,"
-                "last_modified DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"
+                "last_modified DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,"
+                "payout_instruction VARCHAR(100)"  # Hash where the payment to farmer is sent.
             )
         )
 

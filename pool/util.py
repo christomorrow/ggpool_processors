@@ -28,6 +28,8 @@ from chia.protocols.pool_protocol import (
 from .tools import loki_logger
 from chia.util.ints import uint8, uint64, uint32, uint16
 from chia.types.blockchain_format.sized_bytes import bytes32
+from chia.util.byte_types import hexstr_to_bytes
+from chia.util.bech32m import decode_puzzle_hash
 
 
 def error_response(code: PoolErrorCode, message: str):
@@ -301,6 +303,9 @@ class StopWatch:
         start_time = self._start_time or time.time()
         return self._stop_time_secs - (time.time() - start_time)
 
+    def time_elapsed(self):
+        return time.time() - self._start_time
+
 
 class ExitSignal:
 
@@ -427,3 +432,23 @@ def datetime_utcnow_iso() -> str:
 
 def datetime_utcnow() -> datetime.datetime:
     return datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+
+
+def validate_payout_instruction(payout_instruction: str) -> Optional[str]:
+    """
+    Returns the puzzle hash as a hex string from the payout instructions (puzzle hash hex or bech32m
+    address) if it's encoded correctly, otherwise returns None.
+    """
+    try:
+        if len(decode_puzzle_hash(payout_instruction)) == 32:
+            return decode_puzzle_hash(payout_instruction).hex()
+    except ValueError:
+        # Not a Chia address
+        pass
+    try:
+        if len(hexstr_to_bytes(payout_instruction)) == 32:
+            return payout_instruction
+    except ValueError:
+        # Not a puzzle hash
+        pass
+    return None

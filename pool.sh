@@ -185,6 +185,7 @@ function node {
     fi
     if [ "$arg" == "start" ]; then
         chia init --fix-ssl-permissions
+        chia start node
         chia start wallet
     elif [ "$arg" == "stop" ]; then
         chia stop -d all

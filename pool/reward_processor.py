@@ -44,6 +44,7 @@ from .tools import discord_bot
 
 from chia.consensus.default_constants import DEFAULT_CONSTANTS
 from chia.util.config import load_config
+from .wallet import Wallet
 
 
 class RewardProcessor(pool.Pool):
@@ -65,10 +66,26 @@ class RewardProcessor(pool.Pool):
 
         self.block_claim_fee: uint64 = uint64(self.pool_config.get("block_claim_fee", 0))
 
+        self.pending_collected_coins = {}
+
+        self.claim_fee = 0.0000000001 * (10**12)  # 100 mojos.
+
     async def start(self):
         await super().start()
         self.node = Node(self.blockchain_config, self.pool_config, self.constants, self.store, self.args)
+        self.wallet = Wallet(
+            self.blockchain_config,
+            self.pool_config,
+            self.store,
+            self.pool_config["wallet_fingerprint"],
+            self.pool_config["wallet_id"])
         await self.node.start()
+        await self.wallet.start()
+
+        # Using wallet 3844841818 for staging.
+        # This is where the block rewards will get paid out to. The pool needs to support this
+        # address forever, since the farmers will encode it into their singleton on the blockchain.
+        self.default_target_puzzle_hash: bytes32 = bytes32(decode_puzzle_hash(self.pool_config["default_target_address"]))
 
         # Don't scan anything before this height, for efficiency (for example pool start date)
         last_win_block_num = await self.store.get_last_win_block_number()
@@ -96,8 +113,8 @@ class RewardProcessor(pool.Pool):
             try:
                 if not self.node.is_synced():
                     continue
-                coin_collected = 0
 
+                coin_collected = 0
                 start_time = self.stat.start_time()
                 rpc = self.node.get_client()
                 peak_height = await rpc.get_peak_height()
@@ -175,6 +192,7 @@ class RewardProcessor(pool.Pool):
                             farmer.singleton_tip
                         )
                         if singleton_tip is None:
+                            logging.debug("singleton_tip is None")
                             continue
 
                         # This is not the coin_spend.  This coin is to verify farmer founded block is available
@@ -183,6 +201,7 @@ class RewardProcessor(pool.Pool):
                             CoinRecord
                         ] = await rpc.get_coin_record_by_name(singleton_tip.name())
                         if singleton_coin_record is None:
+                            logging.debug("singleton_coin_record is None: %s", singleton_tip.name())
                             continue
 
                         if singleton_coin_record.spent:
@@ -193,12 +212,22 @@ class RewardProcessor(pool.Pool):
                             )
                             continue
 
+                        try:
+                            wallet_rpc = self.wallet.get_client()
+                        except ValueError as e:
+                            # If wallet is connected and wallet is synced.
+                            wallet_rpc = None
+
                         spend_bundle = await rpc.create_absorb_transaction(
                             farmer,
                             ph_to_coins[farmer.p2_singleton_puzzle_hash],
                             self.constants.GENESIS_CHALLENGE,
+                            self.claim_fee,
+                            self.default_target_puzzle_hash,
+                            wallet_rpc
                         )
                         if spend_bundle is None:
+                            logging.debug("spend_bundle is None")
                             continue
 
                         push_tx_response: Dict = await rpc.push_tx(spend_bundle)

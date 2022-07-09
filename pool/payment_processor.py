@@ -294,10 +294,11 @@ class PaymentProcessor(pool.Pool):
                     logging.debug(f"Waiting for transaction to obtain {self.confirmation_security_threshold} confirmations")
                     if not transaction.confirmed:
                         logging.debug(f"Not confirmed. In mempool? {transaction.is_in_mempool()}")
+                        logging.debug(f"Transaction: {transaction}")
                     else:
                         logging.debug(f"Confirmations: {peak_height - transaction.confirmed_at_height}")
                     await self.stat.add("submit_payment_loop.get_transaction", start_time, count=len(payment_targets))
-                    await asyncio.sleep(10)
+                    await asyncio.sleep(20)
 
                 await self.store.update_payment_status(payment_targets, transaction)
                 logging.info("Successfully confirmed %s payments.", len(payment_targets))

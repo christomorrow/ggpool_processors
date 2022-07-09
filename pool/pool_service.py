@@ -131,8 +131,7 @@ class PoolService(pool.Pool):
             days_ago = datetime.utcnow() - timedelta(days = 30)
             timestamps = StatisticTimestamps(days_ago, days_ago)
         update_farmer_discount_watch = StopWatch(mins=30, first_run=self.first_run)
-        integrity_check_watch = StopWatch(mins=10, first_run=self.first_run)
-        send_discord_notification_watch = StopWatch(mins=5, first_run=self.first_run)
+        send_discord_notification_watch = StopWatch(mins=10, first_run=self.first_run)
 
         farmers = []
         while not await exit_watcher.is_set():
@@ -275,6 +274,7 @@ class PoolService(pool.Pool):
             global_info.weekly_pot = self.weekly_pot
 
     async def compute_pool_info(self, pool_data, account_settings):
+        global_netspace_tib = byte_to_tebibyte(self.global_netspace_byte)
         pool_info = pool_data.get("PoolInfo")
         pool_info.pool_point = pool_data.get("pool_point")
 
@@ -304,8 +304,9 @@ class PoolService(pool.Pool):
             start_date = start_date - timedelta(days=1)
         pool_info.total_farmed_blocks.reverse()
 
-        # Finally trim blocks.
-        pool_info.farmed_blocks = pool_info.farmed_blocks[:50]
+        # Calculate pool luck.
+        pool_info.luck_week = self.calculate_pool_luck(pool_info, global_netspace_tib, 7 * 24 * 60)
+        pool_info.luck_month = self.calculate_pool_luck(pool_info, global_netspace_tib, 30.4167 * 24 * 60)
 
         netspace = pool_data.get("Netspace")
         if netspace.size:
@@ -319,12 +320,31 @@ class PoolService(pool.Pool):
             pool_info.pool_netspaces = pool_info.pool_netspaces[-30:]  # Keep latest 30 days.
 
             pool_netspace_byte = sum(netspace.size.values())
-            pool_info.estimate_win_time = calculate_time_to_win(
-                byte_to_tebibyte(self.global_netspace_byte), pool_netspace_byte)
+            time_to_win_mins = calculate_time_to_win(global_netspace_tib, pool_netspace_byte)
+            if time_to_win_mins is not None:
+                pool_info.estimate_win_time = format_minutes(time_to_win_mins)
+            else:
+                pool_info.estimate_win_time = 'Unknown'
+
+        # Finally trim blocks.
+        pool_info.farmed_blocks = pool_info.farmed_blocks[:50]
 
         # Number coin win divide by total pool space.
         # TODO: Add this (may not be necessary).
         #pool_info.coin_per_tib = pool_data.get("coin_per_tib")
+
+    def calculate_pool_luck(self, pool_info, global_netspace_tib, num_minutes):
+        pool_netspaces = [n for n in pool_info.pool_netspaces if within_minute(n.date, num_minutes)]
+        if len(pool_netspaces) == 0:
+            avg_pool_netspace = 0
+        else:
+            avg_pool_netspace = sum(sum(n.size.values()) for n in pool_netspaces) / len(pool_netspaces)
+        estimate_win_time_mins = calculate_time_to_win(global_netspace_tib, avg_pool_netspace)
+        if estimate_win_time_mins is None:
+            return "Unknown"
+        num_expected_win_block = num_minutes / estimate_win_time_mins
+        num_won_block = len([b for b in pool_info.farmed_blocks if within_minute(b.date, num_minutes)])
+        return round((num_won_block / num_expected_win_block) * 100)
 
     async def compute_public_info(self, pool_data):
         pool_info = pool_data.get("PoolInfo")
@@ -382,16 +402,16 @@ class PoolService(pool.Pool):
                 farmer.block_rewards.append(block_reward)
             farmer.block_rewards = farmer.block_rewards[-50:]  # Keep 50 block rewards.
 
-        farmer.day_earning_xch = sum(
+        day_earning_xch = sum(
             r.reward for r in farmer.block_rewards if within_24_hour(r.date))
 
-        earning = FarmerInfo.Earning(datetime_utcnow_iso(), round(farmer.day_earning_xch, 6))
+        earning = FarmerInfo.Earning(datetime_utcnow_iso(), round(day_earning_xch, 6))
         if not farmer.earnings or new_day(farmer.earnings[-1].date):
             farmer.earnings.append(earning)
         else:
             farmer.earnings[-1] = earning
         farmer.earnings = farmer.earnings[-30:]
-        earning.average = round(statistics.mean(e.daily for e in farmer.earnings), 6)
+        earning.average = round(statistics.mean(e.daily for e in farmer.earnings[-7:]), 6)
 
         found_block = FarmerInfo.FoundBlock.from_json(row_dict["found_block"])
         if found_block.block:
@@ -486,24 +506,43 @@ class PoolService(pool.Pool):
         plot_size_to_min_gaps = {
             0: 16,
             10: 8,
-            20: 4,
-            30: 3,
-            100: 2,
+            20: 6,
+            30: 5,
+            100: 4,
+            200: 3,
         }
         additional_wait_minute = 5  # Additional minutes after gap trigger to signal harvester offline.
         plot_size_steps = sorted(plot_size_to_min_gaps.keys())
+
+        if farmer.launcher_id == self.pool_config.get("debug_farmer_id"):
+            logging.debug([h.harvester_id[0:8] for h in farmer.harvesters])
+            logging.debug("DEBUG Harvester ID: %s", self.pool_config.get("debug_harvester_id"))
+
         for harvester in farmer.harvesters:
             size_step = [s for s in plot_size_steps if harvester.plot_size >= s][-1]
             min_gap = plot_size_to_min_gaps[size_step]
 
-            # Debugging for time since last partial.
-            #if farmer.launcher_id == POOLS_LAUNCHER_IDS[0]:
-            #    difference = datetime_utcnow() - dateutil_parser.parse(harvester.last_seen)
-            #    logging.debug("Harvester last partial minute: %s", difference.total_seconds() / 60)
-            #    logging.debug("plot_size %s plot_size_steps %s size_step %s min_gap %s" %
-            #                  (harvester.plot_size, plot_size_steps, size_step, min_gap))
+            harvester.health.online = within_minute(harvester.last_seen, (min_gap * 10) + additional_wait_minute)
 
-            harvester.health.online = within_minute(harvester.last_seen, min_gap * 10 + additional_wait_minute)
+            # Debugging for time since last partial.
+            if harvester.harvester_id == self.pool_config.get("debug_harvester_id"):
+                difference = datetime_utcnow() - dateutil_parser.parse(harvester.last_seen)
+                logging.debug(
+                    "DEBUG HEALTH: %s\n"
+                    "harvester_id: %s\n"
+                    "plot_size: %s\n"
+                    "plot_size_steps: %s\n"
+                    "size_step: %s\n"
+                    "min_gap: %s\n"
+                    "health: %s\n"
+                    "datetime_utcnow %s\n"
+                    "dateutil_parser.parse %s\n"
+                    "within_minute diff %s\n",
+                    farmer.launcher_id,
+                    harvester.harvester_id, harvester.plot_size, plot_size_steps, size_step, min_gap,
+                    within_minute(harvester.last_seen, min_gap * 10 + additional_wait_minute),
+                    datetime_utcnow(), dateutil_parser.parse(harvester.last_seen),
+                    datetime_utcnow() - dateutil_parser.parse(harvester.last_seen))
 
     def compute_farmer_discounts(self, farmers: List[FarmerInfo], farmer_discounts: Dict,
                                  promotion: promotion_record.FeeDiscount):
@@ -614,7 +653,7 @@ def within_minute(past_date_str, minutes: int):
     if not past_date_str:
         return False
     difference = datetime_utcnow() - dateutil_parser.parse(past_date_str)
-    return difference.total_seconds() / 60 <= minutes
+    return (difference.total_seconds() / 60) <= minutes
 
 
 def new_day(past_date_str):
@@ -655,9 +694,9 @@ def calculate_time_to_win(global_netspace, netspace):
     SECONDS_PER_BLOCK = (24 * 3600) / 4608
     proportion = netspace / global_netspace
     if proportion == 0:
-        return "Unknown"
+        return None
     minutes = int((SECONDS_PER_BLOCK / 60) / proportion)
-    return format_minutes(minutes)
+    return minutes
 
 
 def format_tebibyte(tebibyte: int) -> str:

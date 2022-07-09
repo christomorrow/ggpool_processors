@@ -107,7 +107,8 @@ class PoolInfo:
     total_farmed_blocks: List[TotalFarmedBlock] = field(default_factory=list)  # Total blocks found per day.
     pool_netspaces: List[Netspace] = field(default_factory=list)  # List of netspace over the past 30 days.
     farmed_blocks: List[FarmedBlock] = field(default_factory=list)  # List of recently farmed blocks.
-
+    luck_week: int = 0
+    luck_month: int = 0
 
 @dataclass_json
 @dataclass
@@ -287,9 +288,7 @@ class FarmerInfo:
 
     # List of last x hour of global blocks found and user's share for those blocks.
     block_rewards: List[BlockReward] = field(default_factory=list)
-    # Total earned pass 24 hours.  Derive this to hour, day, week, month for earning table.
-    # Derived from list of block_rewards.
-    day_earning_xch: float = 0
+
     # The percent share for the next reward payout compared to the rest of the pool.
     share_percent: int = 0
     # List of last x shares (base on how often we do calculation) for one week.
@@ -317,7 +316,6 @@ class FarmerInfo:
         farmer_dict = self.to_dict()
         return {
             "block_rewards": farmer_dict["block_rewards"],
-            "day_earning_xch": farmer_dict["day_earning_xch"],
             "share_percent": farmer_dict["share_percent"],
             "shares": farmer_dict["shares"],
             "payouts": farmer_dict["payouts"],

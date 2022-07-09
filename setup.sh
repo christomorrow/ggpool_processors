@@ -3,8 +3,14 @@
 #
 #  To run:
 #  ./setup.sh prereq mainnet
-#  ./setup.sh blockchain mainnet 1.2.11
+#
+#  Only needed for nodes or wallets service.
+#  ./setup.sh blockchain mainnet 1.3.5
+#
+#  Install ggpool_processors from local source:
 #  ./setup.sh ggpool mainnet
+#  Install ggpool_processors from Git:
+#  ./setup.sh ggpool mainnet latest
 
 LOCAL_SRC_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null 2>&1 && pwd )"
 NODE_DB_HOST=172.26.15.219  # pool_node_us1_vm2
@@ -32,6 +38,7 @@ function prereq {
     sudo apt-get update
     sudo apt-get upgrade
     sudo apt install python3.8-venv
+    sudo apt-get install python3-dev build-essential gcc libpq-dev
 
     # We don't build on VM.
     #curl -sL https://deb.nodesource.com/setup_14.x | sudo bash -
@@ -66,12 +73,13 @@ function blockchain {
 function ggpool {
     eval `ssh-agent -s`
     chmod 700 -R ~/.ssh
+    # Make sure to copy these two files to remote machine.
     ssh-add ~/.ssh/ggpool_processors
     ssh-add ~/.ssh/ggpool_frontend
 
-    local release=${command_args[1]}
+    local ggpool_processor_release=${command_args[1]}
     chmod +x ./scripts/install_ggpool_processors.sh
-    ./scripts/install_ggpool_processors.sh "$release"
+    ./scripts/install_ggpool_processors.sh "$ggpool_processor_release"
     echo "
     [Unit]
     Description=Run pool process

@@ -153,7 +153,8 @@ class ApiStore(PoolStore):
             await connection.commit()
 
     async def put_account_settings(self, launcher_id: str, setting: AccountSetting=None,
-                                   discord_verified=None, payout_address_verified=None):
+                                   discord_verified=None, payout_address_verified=None,
+                                   payout_instruction=None):
         query_values = []
         if setting is not None:
             query_values.append(("settings", setting.to_json()))
@@ -161,6 +162,8 @@ class ApiStore(PoolStore):
             query_values.append(("payout_address_verified", int(payout_address_verified)))
         if discord_verified is not None:
             query_values.append(("discord_verified", int(discord_verified)))
+        if payout_instruction is not None:
+            query_values.append(("payout_instruction", payout_instruction))
 
         query_template = ("UPDATE accounts SET " + ", ".join(q[0] + "=%s" for q in query_values)
                           + " WHERE launcher_id=%s")

@@ -1,6 +1,8 @@
 """Run through pool_service loops once.
 
 This assumes run_farmer_simulation.py has already added farmer data.
+
+.\venv\Scripts\python -m tests.pool_service_test PoolServiceOfflineTest.test_is_today
 """
 
 import time
@@ -14,6 +16,7 @@ import yaml
 from unittest import mock
 import socket
 import datetime
+from dateutil import parser as dateutil_parser
 
 from chia.util.ints import uint64
 from chia.util.default_root import DEFAULT_ROOT_PATH
@@ -28,7 +31,7 @@ from pool.node import Node
 from pool.store import pool_store
 from pool import pool_service
 from pool.tools import loki_logger
-from pool.util import datetime_format_iso, datetime_utcnow_iso
+from pool.util import datetime_format_iso, datetime_utcnow_iso, datetime_utcnow
 
 
 class PoolServiceTest(IsolatedAsyncioTestCase):
@@ -85,6 +88,32 @@ class PoolServiceTest(IsolatedAsyncioTestCase):
         dt = datetime.datetime.utcfromtimestamp(minute_ago)
         date_iso = datetime_format_iso(dt)
         self.assertTrue(pool_service.is_new_time_bucket(date_iso, 10))
+
+
+
+class PoolServiceOfflineTest(unittest.TestCase):
+
+    def test_is_today(self):
+        now = datetime_utcnow_iso()
+
+        print("datetime.datetime.now().isoformat", datetime.datetime.now().isoformat())
+        print("datetime.datetime.utcnow().isoformat", datetime.datetime.utcnow().isoformat())
+        print("datetime_utcnow", datetime_utcnow())
+        print("datetime_utcnow_iso", datetime_utcnow_iso())
+        print("datetime.datetime.now().isoformat", datetime.datetime.now().isoformat())
+        print("dateutil_parser.parse", dateutil_parser.parse(now))
+        self.assertTrue(pool_service.is_today(now))
+
+        now = datetime_utcnow()
+        then = datetime_utcnow()
+        for i in range(86400):
+            then += datetime.timedelta(seconds=1)
+            
+        print(then - now)
+
+
+
+
 
 
 if __name__ == "__main__":

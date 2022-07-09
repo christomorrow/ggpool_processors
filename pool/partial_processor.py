@@ -139,6 +139,8 @@ class PartialProcessor(pool.Pool):
             try:
                 pending_new_difficulties = []
                 time_now = time.time()
+                max_difficulty = uint64(self.pool_config["max_difficulty"])
+                logging.info(f'Processing farmer difficulty. max_difficulty: {max_difficulty}')
                 for launcher_id, current_difficulty in self.all_farmer_difficulties.items():
                     recent_partials = self.all_farmer_partials.get(launcher_id, [])
                     harvester_ids = set([p[2] for p in recent_partials])
@@ -157,6 +159,7 @@ class PartialProcessor(pool.Pool):
                                 current_difficulty,
                                 time_now,
                                 self.default_difficulty,
+                                max_difficulty
                             )
                             new_difficulties.append(int(new_difficulty))
                     if new_difficulties and min(new_difficulties) != current_difficulty:

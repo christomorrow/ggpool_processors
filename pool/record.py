@@ -11,8 +11,8 @@ from chia.util.ints import uint64, uint32
 from chia.util.streamable import streamable, Streamable
 
 
-@dataclass(frozen=True)
 @streamable
+@dataclass(frozen=True)
 class FarmerRecord(Streamable):
     launcher_id: bytes32  # This uniquely identifies the singleton on the blockchain (ID for this farmer)
     p2_singleton_puzzle_hash: bytes32  # Derived from the launcher id, delay_time and delay_puzzle_hash
@@ -30,14 +30,14 @@ class FarmerRecord(Streamable):
     region: str
 
 
-@dataclass(frozen=True)
 @streamable
+@dataclass(frozen=True)
 class FarmerLoginRecord(Streamable):
     authentication_public_key: G1Element  # This is the latest public key of the farmer (signs all partials)
 
 
-@dataclass(frozen=True)
 @streamable
+@dataclass(frozen=True)
 class PendingPartialRecord(Streamable):
     id: uint64
     launcher_id: bytes32  # This uniquely identifies the singleton on the blockchain (ID for this farmer)
@@ -49,8 +49,8 @@ class PendingPartialRecord(Streamable):
     harvester_id: bytes32
 
 
-@dataclass(frozen=True)
 @streamable
+@dataclass(frozen=True)
 class CollectedCoinRecord(Streamable):
     coin_hash: bytes32  # This uniquely identifies the singleton on the blockchain (ID for this farmer)
     amount: uint64
@@ -58,16 +58,16 @@ class CollectedCoinRecord(Streamable):
     timestamp: str
 
 
-@dataclass(frozen=True)
 @streamable
+@dataclass(frozen=True)
 class FarmerXchRecord(Streamable):
     launcher_id: bytes32  # This uniquely identifies the singleton on the blockchain (ID for this farmer)
     xch: uint64
     payout_instructions: bytes32
 
 
-@dataclass(frozen=True)
 @streamable
+@dataclass(frozen=True)
 class TestResultRecord(Streamable):
     group_id: uint64
     case_name: str
@@ -76,8 +76,8 @@ class TestResultRecord(Streamable):
     message: str
 
 
-@dataclass(frozen=True)
 @streamable
+@dataclass(frozen=True)
 class StatResultRecord(Streamable):
     case_name: str
     stat_name: str
@@ -88,8 +88,8 @@ class StatResultRecord(Streamable):
     type: str
 
 
-@dataclass(frozen=True)
 @streamable
+@dataclass(frozen=True)
 class TestCoinRecord(Streamable):
     p2_singleton_puzzle_hash: str
     amount: uint64
@@ -101,8 +101,8 @@ class VmConfig:
         self.role_states: OrderedDict = role_states
 
 
-@dataclass(frozen=True)
 @streamable
+@dataclass(frozen=True)
 class PendingPayoutRecord(Streamable):
     id: uint64
     launcher_id: bytes32
@@ -110,8 +110,8 @@ class PendingPayoutRecord(Streamable):
     xch: uint64
 
 
-@dataclass(frozen=True)
 @streamable
+@dataclass(frozen=True)
 class MojoPayoutRecord(Streamable):
     id: uint64
     launcher_id: bytes32

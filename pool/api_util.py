@@ -14,6 +14,8 @@ from aiohttp.web import middleware, HTTPRedirection
 from aiohttp_session import get_session
 from dataclasses_json import dataclass_json
 
+from .util import validate_payout_instruction
+
 
 class InputValidator:
     name = ''
@@ -31,8 +33,10 @@ class InputValidator:
         raise NotImplementedError("Must be implemented by child class.")
 
     def str_length(self, min: int, max: int):
-        assert len(self.value) >= min, f"{self.name} must be longer than {min} characters"
-        assert len(self.value) <= max, f"{self.name} must be shorter than {max} characters"
+        if min == max:
+            assert len(self.value) == min, f"{self.name} must be {min} characters"
+        assert len(self.value) >= min, f"{self.name} must be {min} characters or more"
+        assert len(self.value) <= max, f"{self.name} must be {max} characters or less"
 
     def str_not_empty(self):
         assert self.value is not None, "{self.name} must not be empty."
@@ -81,6 +85,10 @@ class HarvesterAliasValidator(InputValidator):
         self.str_length(1, 32)
         self.no_whitespace_chars()
 
+        assert self.value.lower() != 'z', "Invalid alias."
+        if len(self.value) == 1:
+          self.only_ascii()
+
 
 class LauncherAliasValidator(InputValidator):
     name = "Launcher alias"
@@ -91,6 +99,10 @@ class LauncherAliasValidator(InputValidator):
         self.no_whitespace_chars()
         # More relax with launcher alias so people can express themselves.
         #self.only_ascii()
+
+        assert self.value.lower() != 'z', "Invalid alias."
+        if len(self.value) == 1:
+          self.only_ascii()
 
 
 class DiscordUsernameValidator(InputValidator):
@@ -110,10 +122,8 @@ class PayoutAddressValidator(InputValidator):
         # Empty value meaning user wants to go back to default address.
         if not self.value:
             return
-        self.str_length(64, 64)
-        try:
-            int(self.value, 16)
-        except ValueError:
+
+        if not validate_payout_instruction(self.value):
             raise AssertionError("Invalid payout address.")
 
 

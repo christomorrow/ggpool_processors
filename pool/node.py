@@ -29,6 +29,7 @@ from chia.protocols.pool_protocol import (
 )
 
 from chia.rpc.wallet_rpc_client import WalletRpcClient
+from chia.types.announcement import Announcement
 from chia.types.blockchain_format.coin import Coin
 from chia.types.coin_record import CoinRecord
 from chia.types.coin_spend import CoinSpend
@@ -476,6 +477,9 @@ class NodeRpcClient(RpcClient):
         farmer_record: FarmerRecord,
         reward_coin_records: List[CoinRecord],
         genesis_challenge: bytes32,
+        fee_amount: Optional[uint64] = 0,
+        fee_target_puzzle_hash: Optional[bytes32] = None,
+        wallet_rpc = None
     ) -> Optional[SpendBundle]:
         singleton_state_tuple: Optional[Tuple[CoinSpend, PoolState, PoolState]] = await self.get_singleton_state(
             farmer_record.launcher_id, farmer_record, 0, genesis_challenge
@@ -494,6 +498,7 @@ class NodeRpcClient(RpcClient):
         launcher_coin_record: Optional[CoinRecord] = await self.get_coin_record_by_name(
             farmer_record.launcher_id)
         assert launcher_coin_record is not None
+        coin_announcements: List[Announcement] = []
 
         all_spends: List[CoinSpend] = []
         for reward_coin_record in reward_coin_records:
@@ -511,8 +516,14 @@ class NodeRpcClient(RpcClient):
                 farmer_record.delay_time,
                 farmer_record.delay_puzzle_hash,
             )
+            if fee_amount > 0 and wallet_rpc is not None:
+                coin_announcements.append(Announcement(reward_coin_record.coin.name(), b"$"))
+            else:
+                logging.warning(f"Not using fee for create_absorb_transaction.  Fee: {fee_amount}. wallet_rpc: {wallet_rpc is not None}")
+
             last_spend = absorb_spend[0]
             all_spends += absorb_spend
+
             # TODO(pool): handle the case where the cost exceeds the size of the block
             # TODO(pool): If you want to add a fee, you should do the following:
             #  - only absorb one reward at a time
@@ -520,9 +531,26 @@ class NodeRpcClient(RpcClient):
             #  - create an output with slightly less XCH, to yourself. for example, 1.7499 XCH
             #  - The remaining value will automatically be used as a fee
 
+        if len(coin_announcements) > 0:
+            # address can be anything
+            signed_transaction: TransactionRecord = await wallet_rpc.create_signed_transaction(
+                additions=[{"amount": uint64(1), "puzzle_hash": fee_target_puzzle_hash}],
+                fee=uint64(fee_amount * len(coin_announcements)),
+                coin_announcements=coin_announcements,
+            )
+            fee_spend_bundle: Optional[SpendBundle] = signed_transaction.spend_bundle
+        else:
+            fee_spend_bundle = None
+
         if len(all_spends) == 0:
             return None
-        return SpendBundle(all_spends, G2Element())
+
+        spend_bundle: SpendBundle = SpendBundle(all_spends, G2Element())
+        # No use for fee_spend_bundle at this time.  Atm, we assume spend_bundle contains 1.75 coin found.
+        #if fee_spend_bundle is not None:
+        #    spend_bundle = SpendBundle.aggregate([spend_bundle, fee_spend_bundle])
+        return spend_bundle
+
 
     async def create_absorb_transaction_mock(
         self,

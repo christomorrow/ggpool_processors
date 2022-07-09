@@ -289,8 +289,7 @@ class PoolServer(Pool):
         """
         post_farmer_request: PostFarmerRequest = PostFarmerRequest.from_json_dict(await request_obj.json())
         if too_soon('post_farmer/launcher_id', post_farmer_request.payload.launcher_id, 1, 1):
-          return error_response(PoolErrorCode.REQUEST_FAILED, "Too many /post_farmer request.")
-
+            return error_response(PoolErrorCode.REQUEST_FAILED, "Too many /post_farmer request.")
         # Uncomment for collecting farmer simulation data.
         #update_json_file("sample_post_farmer.json", await request_obj.json(), is_update=False)
 
@@ -711,6 +710,11 @@ class PoolServer(Pool):
             return error_dict(PoolErrorCode.PROOF_NOT_GOOD_ENOUGH, error_msg)
 
         self.recent_proof_added.put(partial.payload.proof_of_space.get_hash(), uint64(1))
+
+        # Uncomment to debug difficulty settings.
+        #if farmer_record.launcher_id.hex() == "34a2f95b3d3ee7290cf278caed663f28bf792ec44e0d6f80a873ea28b7ae8c07":
+        #    current_difficulty += uint64(current_difficulty * .3)
+
         await self.pending_point_partials.put((partial, current_difficulty))
         await self.test.passed()
         return PostPartialResponse(farmer_record.difficulty).to_json_dict()
