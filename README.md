@@ -21,7 +21,8 @@ Keep wallet private keys and recovery phrases outside the repository. The wallet
 | --- | --- |
 | `GGPOOL_CMC_API_KEY` | CoinMarketCap price updates |
 | `GGPOOL_LOKI_PASSWORD` | Remote logging to Loki |
-| `GGPOOL_SAMPLE_DB_PASSWORD` | The standalone MySQL example |
+| `GGPOOL_SAMPLE_DB_HOST` | Staging database hostname for the standalone MySQL example |
+| `GGPOOL_SAMPLE_DB_PASSWORD` | Staging database password for the standalone MySQL example |
 | `GGPOOL_DISCORD_WEBHOOK` | Discord block notifications |
 | `GGPOOL_DISCORD_BOT_TOKEN` | Discord direct messages |
 
