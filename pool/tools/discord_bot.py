@@ -3,6 +3,7 @@ import discord
 from discord import Webhook, AsyncWebhookAdapter
 import aiohttp
 import logging
+import os
 import asyncio
 
 from . import get_request
@@ -15,6 +16,8 @@ intents.members = True  # Allows listing members in Discord server.  Also requir
 
 
 async def send_block_win(webhook_url, block_number, farmer_id):
+    if not webhook_url:
+        return
     async with aiohttp.ClientSession() as session:
         webhook = Webhook.from_url(webhook_url, adapter=AsyncWebhookAdapter(session))
         embed = discord.Embed(
@@ -62,7 +65,7 @@ class DiscordDMConfirm(discord.Client):
 
     def __init__(self, configs):
         super().__init__(intents=intents)
-        self.token = configs['discord_ggbot_token']
+        self.token = configs.get("discord_ggbot_token") or os.environ["GGPOOL_DISCORD_BOT_TOKEN"]
         self.message = ''
         self.user_confirmed = False
 

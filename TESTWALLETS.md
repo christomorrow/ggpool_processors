@@ -92,10 +92,10 @@ Master public key (m): 9262919f8a1d109ee45a3e64efcba508b07c6759d281fb2d0b7e9e97a
 Farmer public key (m/12381/8444/0/0): b5e1348196efdbc077f1586e103578bba8221dbf149adc9680d1576029c73057f1a3410b68ede6629f029be5f23ecb34
 Pool public key (m/12381/8444/1/0): b8490b81b99ee4c301d9d9028d78b9f46ad95c8237263d754849ebd382b49ffb7f6acb90d0a6376ee97e2982034884c1
 First wallet address: txch1lxqk0sfc9yeud9r8nykk28qlwq4sehesnk5ztnh954z6p0q0ak4scexgfn
-Master private key (m): 37dc82aaf4ca1e322a375f949712bd2931ba1f346cc50ffa70a575436c615e21
-First wallet secret key (m/12381/8444/2/0): <PrivateKey 305db2636857ad2d9b1363532e0ab8bc16970b50a1bd84d5f32bc6c492f08e04>
+Master private key (m): <MASTER_PRIVATE_KEY>
+First wallet secret key (m/12381/8444/2/0): <WALLET_SECRET_KEY>
   Mnemonic seed (24 secret words):
-current woman equal glue push chalk include uphold grain owner second response cheese summer skirt speed discover dismiss piano slender wall dolphin asthma rail
+<24_WORD_RECOVERY_PHRASE>
 ```
 
 ### Pool Testnet fee collection wallet.
@@ -105,10 +105,10 @@ Master public key (m): b951041007ed8183cf70d1b33308ed300d8cdc887950aec75317e22f7
 Farmer public key (m/12381/8444/0/0): 911631036faa5dcf20a8b1b2cf1d6021f299b73eba56da0b4796c3a97fe527fd12206be7faf291b2e5af6341d4129c43
 Pool public key (m/12381/8444/1/0): b0dea640822fea0581a100bb326eec58d41b158ffac12189e8a3b9bfafcd5eaf52ac5925d50012e7d5e0154e885071d0
 First wallet address: txch1l6zc5majnkj3xd9r5z58w89z02kvupwgl06alhtyn5prg2jhsf3qn2uhaz
-Master private key (m): 49b1aaff477ea75cb62edaabe0465ec6310254fe03294a5e97d289aa674592fc
-First wallet secret key (m/12381/8444/2/0): <PrivateKey 36e978f6fed33b5b4bf6df5822aeed9a977f5c8167a2e705f1873e6f5b3797a8>
+Master private key (m): <MASTER_PRIVATE_KEY>
+First wallet secret key (m/12381/8444/2/0): <WALLET_SECRET_KEY>
   Mnemonic seed (24 secret words):
-main west example indicate hip purse inch real aunt turn little search cook detect eight canal dirt demand ostrich credit help pigeon lounge hobby
+<24_WORD_RECOVERY_PHRASE>
 ```
 
 ### Farmer 1 Testnet wallet.
@@ -118,10 +118,10 @@ Master public key (m): 931e987b15233dca645f507edb60348688891b5aa37e289e38c99f66e
 Farmer public key (m/12381/8444/0/0): a03e87cacc7780de0744a1d6bedce185622661b02784b3bbecc20f22ccd6f7b8eb754cf5df25b10eca7ef3416d9e5483
 Pool public key (m/12381/8444/1/0): 93fd5b6779f1334deb35dacb85d8a74bb3ddda7998811f28618d17fc488c70155de7d9401fba2ffadc2c5302a19c506a
 First wallet address: txch1lq24n8sh6w5wc8cwlgwca7xvfyvax6vrjvak4xkwa4grwm3uxjes73crhu
-Master private key (m): 0d9c3df799c0064440df45cf209917391e9e191cd092180a433a05fef8947bb4
-First wallet secret key (m/12381/8444/2/0): <PrivateKey 43422f849bd5d1cb52f6e440d43bc7e738544bdab7c195d1998e74dc89b9db40>
+Master private key (m): <MASTER_PRIVATE_KEY>
+First wallet secret key (m/12381/8444/2/0): <WALLET_SECRET_KEY>
   Mnemonic seed (24 secret words):
-cargo poem reject dolphin initial visit tell crazy marble club drum below flip project amateur ahead engage decorate fence dawn ramp certain tent twin
+<24_WORD_RECOVERY_PHRASE>
 ```
 
 ### Farmer 2 Testnet wallet.
@@ -131,10 +131,10 @@ Master public key (m): 91bf2e0742a57600d1ec8e7ce1c3e2caf9f46caadc96035eba041fa3e
 Farmer public key (m/12381/8444/0/0): 929f363d8a2f7d068153bb729539b247e3f3489546e6f107b30948722eacf309f38153799d015b90d547aeca3a9ae5d8
 Pool public key (m/12381/8444/1/0): b374aabf09714ee85ccc1368aff4cf4dcd7c4f5a7d1f78e10fee30ed3fb79fb5af0eb059953586100db48d03996722d4
 First wallet address: txch1uszwdy458jwrvu2dy2e8v8dltkanw84m7jqaynx92r4ah30x98yqc7m8z5
-Master private key (m): 70ea092087ea86ab16ea3f4e1afa92887e55338c4ded86e4d16df3f1d4065f9f
-First wallet secret key (m/12381/8444/2/0): <PrivateKey 091ec31904f441dcacf7c114617e89275db0c93164aea7812bc4fc63b0849e77>
+Master private key (m): <MASTER_PRIVATE_KEY>
+First wallet secret key (m/12381/8444/2/0): <WALLET_SECRET_KEY>
   Mnemonic seed (24 secret words):
-adjust climb must coffee drop enough fantasy feature sketch lonely other poem scan rose trial brand cat surge muscle outer truck park lawsuit dinosaur
+<24_WORD_RECOVERY_PHRASE>
 Pool contract: txch1g6m4ldugeptws6ezwfgrmsttglscyy5sc9n8zy0qahkq86k7t0qq30aq3g
 ```
 

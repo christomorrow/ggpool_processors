@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import os
 import pathlib
 import time
 import traceback
@@ -235,7 +236,8 @@ class RewardProcessor(pool.Pool):
                                     # Uncomment to enable for collecting coin data for each farmer.
                                     #self.collect_test_coin(farmer, spend_bundle)
                                     await discord_bot.send_block_win(
-                                        self.pool_config["discord_block_win_webhook"],
+                                        os.getenv("GGPOOL_DISCORD_WEBHOOK")
+                                        or self.pool_config.get("discord_block_win_webhook"),
                                         confirmed_block_index,
                                         farmer.launcher_id.hex()
                                     )
