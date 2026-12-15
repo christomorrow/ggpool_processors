@@ -10,9 +10,6 @@ import aiomysql
 # Ignore unimportant warning spam.
 warnings.filterwarnings('ignore', module=r"aiomysql")
 
-# staging database.
-HOST = "ls-a90751c0c73a541369f0f823d72e7a2f408419f0.ce5uedqhqlam.us-west-2.rds.amazonaws.com"
-
 USER = 'dbmasteruser'
 DATABASE = 'chia'
 MIN_CONNECTION = 6
@@ -29,11 +26,17 @@ class MySqlStore:
     async def connect(self, loop=None):
         if not loop:
             loop = asyncio.get_event_loop()
-        self.db_pool = await aiomysql.create_pool(host=HOST, port=3306,
-                                                  user=USER, password=os.environ["GGPOOL_SAMPLE_DB_PASSWORD"],
-                                                  db=self.db_name, loop=loop,
-                                                  minsize=MIN_CONNECTION, maxsize=30,
-                                                  autocommit=True)
+        self.db_pool = await aiomysql.create_pool(
+            host=os.environ["GGPOOL_SAMPLE_DB_HOST"],
+            port=3306,
+            user=USER,
+            password=os.environ["GGPOOL_SAMPLE_DB_PASSWORD"],
+            db=self.db_name,
+            loop=loop,
+            minsize=MIN_CONNECTION,
+            maxsize=30,
+            autocommit=True,
+        )
 
     async def execute_query(self, query: str, rows: Sequence[Tuple]):
         async with self.pool() as (connection, cursor):
