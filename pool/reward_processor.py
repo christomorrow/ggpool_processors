@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import os
 import pathlib
 import time
 import traceback
@@ -264,9 +265,12 @@ class RewardProcessor(pool.Pool):
                                     # Uncomment to enable for collecting coin data for each farmer.
                                     #self.collect_test_coin(farmer, spend_bundle)
 
-                                    webhook_url = None
+                                    webhook_url = os.getenv("GGPOOL_DISCORD_STAGING_WEBHOOK")
                                     if self.args.mode == "prod":
-                                        webhook_url = self.pool_config["discord_block_win_webhook"]
+                                        webhook_url = (
+                                            os.getenv("GGPOOL_DISCORD_WEBHOOK")
+                                            or self.pool_config.get("discord_block_win_webhook")
+                                        )
                                     account_info = await self.store.get_bare_account_info(farmer.launcher_id.hex())
                                     await discord_bot.send_block_win(
                                         webhook_url,

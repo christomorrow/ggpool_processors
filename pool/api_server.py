@@ -16,6 +16,7 @@ from hashlib import sha512
 from http import HTTPStatus
 import logging
 import os
+import re
 import time
 from typing import Dict
 import yaml
@@ -411,6 +412,11 @@ class ApiServer:
 
 async def start():
     logging.basicConfig(level=logging.DEBUG)
+    session_key = os.environ.get("GGPOOL_SESSION_KEY", "")
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", session_key):
+        raise RuntimeError("Set GGPOOL_SESSION_KEY to 64 random hexadecimal characters.")
+    session_storage = EncryptedCookieStorage(bytes.fromhex(session_key))
+
     api_server = ApiServer()
     await api_server.start()
 
@@ -419,8 +425,7 @@ async def start():
     allow_cors = True
     allow_credentials = api_server.args.mode == "test"
     app = web.Application()
-    # TODO: Where to secure this encryption key?
-    setup(app, EncryptedCookieStorage(b"TODO FIXME I'm insecure 32-chars"))
+    setup(app, session_storage)
 
     if allow_cors:
         app.middlewares.append(cors_middleware(

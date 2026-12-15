@@ -4,6 +4,7 @@ from discord import Webhook, AsyncWebhookAdapter
 from typing import List, Tuple
 import aiohttp
 import logging
+import os
 import asyncio
 
 from . import get_request
@@ -15,12 +16,11 @@ intents = discord.Intents.default()
 intents.members = True  # Allows listing members in Discord server.  Also requires enabling in app.
 logger = logging.getLogger('discord')
 logger.setLevel(logging.INFO)
-STAGING_WEB_HOOK_URL = "https://discord.com/api/webhooks/925001687872184361/nbQP4NHCo0YOkv4oJZBhlLzK-VwVsnRwRi-xkDBkOJ9BbLeHgYwPnOSskUvspNskXjXE"
 
 
 async def send_block_win(webhook_url, block_number, farmer_id, account_info):
     if not webhook_url:
-        webhook_url = STAGING_WEB_HOOK_URL
+        return
     farmer_alias = farmer_id
     if account_info and account_info.setting.launcher_alias:
         farmer_alias = account_info.setting.launcher_alias
@@ -71,7 +71,7 @@ class DiscordDM(discord.Client):
 
     def __init__(self, configs):
         super().__init__(intents=intents)
-        self.token = configs['discord_ggbot_token']
+        self.token = configs.get("discord_ggbot_token") or os.environ["GGPOOL_DISCORD_BOT_TOKEN"]
         self.message_pack = []
 
     async def on_ready(self):
@@ -100,7 +100,7 @@ class DiscordDMConfirm(discord.Client):
 
     def __init__(self, configs):
         super().__init__(intents=intents)
-        self.token = configs['discord_ggbot_token']
+        self.token = configs.get("discord_ggbot_token") or os.environ["GGPOOL_DISCORD_BOT_TOKEN"]
         self.message = ''
         self.user_confirmed = False
 
