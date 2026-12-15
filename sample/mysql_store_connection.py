@@ -3,6 +3,7 @@
 from typing import Optional, Set, List, Tuple, Dict, Sequence
 from contextlib import asynccontextmanager
 import asyncio
+import os
 import warnings
 import aiomysql
 
@@ -11,7 +12,6 @@ warnings.filterwarnings('ignore', module=r"aiomysql")
 
 # staging database.
 HOST = "ls-a90751c0c73a541369f0f823d72e7a2f408419f0.ce5uedqhqlam.us-west-2.rds.amazonaws.com"
-PASS = "Pi3UD~rMo]TR-&ELBi(d{,C%>yv0*E?*"
 
 USER = 'dbmasteruser'
 DATABASE = 'chia'
@@ -30,7 +30,7 @@ class MySqlStore:
         if not loop:
             loop = asyncio.get_event_loop()
         self.db_pool = await aiomysql.create_pool(host=HOST, port=3306,
-                                                  user=USER, password=PASS,
+                                                  user=USER, password=os.environ["GGPOOL_SAMPLE_DB_PASSWORD"],
                                                   db=self.db_name, loop=loop,
                                                   minsize=MIN_CONNECTION, maxsize=30,
                                                   autocommit=True)

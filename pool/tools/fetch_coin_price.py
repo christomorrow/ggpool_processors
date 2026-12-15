@@ -27,6 +27,9 @@ async def get_request(url, params, headers):
 
 
 async def get():
+    api_key = os.getenv("GGPOOL_CMC_API_KEY")
+    if not api_key:
+        return None
     url = 'https://pro-api.coinmarketcap.com/v1/cryptocurrency/quotes/latest'
     params = {
       'symbol':'xch,btc',
@@ -34,7 +37,7 @@ async def get():
     }
     headers = {
       'Accepts': 'application/json',
-      'X-CMC_PRO_API_KEY': '9fa5a181-59db-4a40-9e72-73d09d9fe9ae',
+      'X-CMC_PRO_API_KEY': api_key,
     }
     data = await get_request(url, params, headers)
     coin_data = data.get("data")
